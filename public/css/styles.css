@@ -760,6 +760,30 @@ a {
   font-variant-numeric: tabular-nums;
 }
 
+.sub-genres {
+  display: grid;
+  gap: 16px;
+}
+
+.sub-group {
+  display: grid;
+  grid-template-columns: 11rem minmax(0, 1fr);
+  gap: 12px;
+  align-items: baseline;
+}
+
+.sub-channel {
+  font-weight: 700;
+  color: var(--ink-soft);
+}
+
+@media (max-width: 640px) {
+  .sub-group {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+  }
+}
+
 /* Lists */
 
 .split {

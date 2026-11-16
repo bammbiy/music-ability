@@ -36,12 +36,15 @@ Commit and push directly to `main` (no PRs or feature branches unless asked). Me
 
 ## Saving usage limits
 
-- Cheapest path first. If a few direct edits do it, do them yourself; no subagent.
-- Subagents only for big jobs (many files to create or scan, or translations), at most 2 at a time. Read-only checks, translations and mechanical edits: Agent `model: "sonnet"`; simple lookups: `"haiku"`; design judgment and complex code: default model. End every subagent brief with "report in 25 lines or fewer", and name the files, lines and functions so it does not search again.
+- Cheapest path first. If a few direct edits do it, do them yourself; no subagent. Records are written only by the main conversation.
+- Subagents only for big jobs (many files to create or scan, or translations), at most 2 at a time. Defined agents in `.claude/agents/`: `node-dev` (implement a brief), `auditor` (read-only fairness/security/privacy check), `translator` (sync README en/ja/zh). All run on sonnet.
+- Model cost: fable >> default (opus) > sonnet >> haiku. haiku for simple lookups; sonnet for checks, translations, mechanical edits; default for design judgment and complex code. `model: "fable"` only for a bug the default model failed to find twice or a from-scratch redesign, one at a time, asking for "conclusion and changed lines only".
+- Brief format: goal (quote the user), files allowed / not allowed, interface names, the 2 to 5 rules that apply, checks to run, output. End every brief with "report in 25 lines or fewer", and name the files, lines and functions so it does not search again.
 - Do not Read large files whole (`server/app.js`, `server/acclaim/sources.js`, `public/js/app.js`, `public/css/styles.css`, `README*.md`): Grep for the spot, then Read with offset/limit.
 - Show only result lines of checks and logs (`tail`, `grep`); never dump whole logs or diffs.
 - Batch independent commands in one call. Do not reopen files or images already seen. Crop screenshots to the part that matters.
 - Record (HISTORY, README) once at the end of a task, then one commit and push. Keep reports to the user short and to the point.
+- The user runs `/clear` after each task. Before ending, update HISTORY "현재 상태" and "남은 과제" so the next session can pick up from there.
 
 ## Writing style (README, HISTORY, docs, commit messages, UI text)
 

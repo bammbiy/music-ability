@@ -83,7 +83,7 @@ function render(data, { initial }) {
 
   const settling = ["collecting", "updating"].includes(data.acclaim?.status);
   if (settling && !demo && pollCount < POLL_LIMIT) setTimeout(pollAnalysis, POLL_INTERVAL_MS);
-  renderTags(data.genres || []);
+  renderTags(data.buckets || [], data.genres || []);
   renderTracks(data.topTracks || []);
   renderCritics(data.criticMatches || []);
 }
@@ -315,9 +315,24 @@ function bindRatings() {
   });
 }
 
-function renderTags(genres) {
-  document.querySelector("#genres").innerHTML = genres
-    .map((genre) => `<span class="tape">${escapeHtml(genre.name)}<small>${clampPercent(genre.percent)}%</small></span>`)
+// Sub-genres grouped under their channel; the raw tags behind each one go in the tooltip.
+// Older saved analyses have no subs, so they fall back to the flat tag list.
+function renderTags(buckets, genres) {
+  const tape = (name, percent, tags = []) =>
+    `<span class="tape"${tags.length ? ` title="${escapeHtml(tags.join(", "))}"` : ""}>${escapeHtml(name)}<small>${clampPercent(percent)}%</small></span>`;
+  const grouped = buckets.filter((bucket) => Array.isArray(bucket.subs) && bucket.subs.length);
+  const target = document.querySelector("#genres");
+  if (!grouped.length) {
+    target.innerHTML = `<div class="scribble">${genres.map((genre) => tape(genre.name, genre.percent)).join("")}</div>`;
+    return;
+  }
+  target.innerHTML = grouped
+    .map((bucket) => `
+      <div class="sub-group">
+        <span class="sub-channel">${escapeHtml(bucket.name)}</span>
+        <div class="scribble">${bucket.subs.map((sub) => tape(sub.name, sub.percent, Array.isArray(sub.tags) ? sub.tags : [])).join("")}</div>
+      </div>
+    `)
     .join("");
 }
 

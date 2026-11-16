@@ -2,6 +2,7 @@
 // Pure functions only; network and storage live elsewhere.
 
 import { albumKey, clamp } from "./acclaim/score.js";
+import { classifyGenre } from "./genres.js";
 
 // Share of the final score per metric. Metrics without data (for example,
 // critic scores that are still being collected) drop out and the rest are
@@ -34,26 +35,31 @@ export function buildAnalysis(dataset, { acclaim = null, population = [] } = {})
   const artistWeights = new Map();
   const tracks = dataset.tracks || [];
   const artists = dataset.artists || [];
+  // Sub-genre key is "channel\u0000sub"; tags per sub are kept for the tooltip.
+  const subWeights = new Map();
+  const subTags = new Map();
+  const addGenre = (genre, weight) => {
+    const kind = classifyGenre(genre);
+    if (!kind) return;
+    const subKey = `${kind.channel}\u0000${kind.sub}`;
+    genreWeights.set(genre, (genreWeights.get(genre) || 0) + weight);
+    bucketWeights.set(kind.channel, (bucketWeights.get(kind.channel) || 0) + weight);
+    subWeights.set(subKey, (subWeights.get(subKey) || 0) + weight);
+    if (!subTags.has(subKey)) subTags.set(subKey, new Map());
+    subTags.get(subKey).set(genre, (subTags.get(subKey).get(genre) || 0) + weight);
+  };
 
   tracks.forEach((track, index) => {
     const weight = tracks.length - index;
     for (const artist of track.artists || []) {
       artistWeights.set(artist.name, (artistWeights.get(artist.name) || 0) + weight);
-      for (const genre of artist.genres || []) {
-        genreWeights.set(genre, (genreWeights.get(genre) || 0) + weight);
-        const bucket = mapGenreBucket(genre);
-        bucketWeights.set(bucket, (bucketWeights.get(bucket) || 0) + weight);
-      }
+      for (const genre of artist.genres || []) addGenre(genre, weight);
     }
   });
 
   if (genreWeights.size === 0) {
     for (const artist of artists) {
-      for (const genre of artist.genres || []) {
-        genreWeights.set(genre, (genreWeights.get(genre) || 0) + 1);
-        const bucket = mapGenreBucket(genre);
-        bucketWeights.set(bucket, (bucketWeights.get(bucket) || 0) + 1);
-      }
+      for (const genre of artist.genres || []) addGenre(genre, 1);
     }
   }
 
@@ -62,7 +68,7 @@ export function buildAnalysis(dataset, { acclaim = null, population = [] } = {})
   const topArtists = rankMap(artistWeights).slice(0, 8);
   const avgPopularity = average(tracks.map((track) => track.popularity).filter(Number.isFinite));
   const mainstream = Math.round(avgPopularity || average(artists.map((artist) => artist.popularity).filter(Number.isFinite)) || 50);
-  const diversity = diversityScore(bucketWeights, genreWeights);
+  const diversity = diversityScore(bucketWeights, subWeights, genreWeights);
   const detailDepth = depthScore(tracks, genres);
   const discovery = discoveryScore(tracks, artists, mainstream);
   const concentration = concentrationScore(artistWeights);
@@ -100,7 +106,7 @@ export function buildAnalysis(dataset, { acclaim = null, population = [] } = {})
     percentile: percentileOf(score, population),
     acclaim: acclaimResult.report,
     listenedAlbums: listenedAlbums(tracks, acclaim),
-    buckets: withPercent(buckets).slice(0, 8),
+    buckets: withSubGenres(withPercent(buckets).slice(0, 8), subWeights, subTags),
     genres: withPercent(genres).slice(0, 12),
     topArtists,
     topTracks: tracks.slice(0, 8).map((track) => ({
@@ -115,10 +121,29 @@ export function buildAnalysis(dataset, { acclaim = null, population = [] } = {})
   };
 }
 
-function diversityScore(bucketWeights, genreWeights) {
+// Broad channels carry the most weight; sub-genres add spread inside a channel
+// (indie rock and art rock count as more varied than indie rock alone).
+function diversityScore(bucketWeights, subWeights, genreWeights) {
   const bucketEntropy = normalizedEntropy([...bucketWeights.values()]);
+  const subEntropy = normalizedEntropy([...subWeights.values()]);
   const genreEntropy = normalizedEntropy([...genreWeights.values()]);
-  return Math.round(bucketEntropy * 0.55 + genreEntropy * 0.45);
+  return Math.round(bucketEntropy * 0.45 + subEntropy * 0.25 + genreEntropy * 0.3);
+}
+
+function withSubGenres(buckets, subWeights, subTags) {
+  const total = [...subWeights.values()].reduce((sum, value) => sum + value, 0) || 1;
+  return buckets.map((bucket) => {
+    const subs = [...subWeights.entries()]
+      .filter(([key]) => key.startsWith(`${bucket.name}\u0000`))
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 5)
+      .map(([key, value]) => ({
+        name: key.split("\u0000")[1],
+        percent: Math.round((value / total) * 100),
+        tags: rankMap(subTags.get(key)).slice(0, 4).map((tag) => tag.name)
+      }));
+    return { ...bucket, subs };
+  });
 }
 
 function depthScore(tracks, genres) {
@@ -159,17 +184,7 @@ function scoreLabel(score) {
 }
 
 export function mapGenreBucket(genre) {
-  const value = genre.toLowerCase();
-  if (value.includes("k-pop") || value.includes("korean")) return "K-pop / Korean";
-  if (value.includes("j-pop") || value.includes("j-rock") || value.includes("japanese") || value.includes("vocaloid")) return "J-pop / Japanese";
-  if (value.includes("hip hop") || value.includes("rap") || value.includes("trap")) return "Hip-hop / Rap";
-  if (value.includes("r&b") || value.includes("soul")) return "R&B / Soul";
-  if (value.includes("rock") || value.includes("metal") || value.includes("punk")) return "Rock";
-  if (value.includes("indie") || value.includes("alternative")) return "Indie / Alternative";
-  if (value.includes("electro") || value.includes("house") || value.includes("techno") || value.includes("edm")) return "Electronic";
-  if (value.includes("pop")) return "Pop";
-  if (value.includes("jazz") || value.includes("classical") || value.includes("ambient")) return "Deep Listening";
-  return "Other";
+  return classifyGenre(genre)?.channel || "Other";
 }
 
 function buildSummary(score, buckets, genres, concentration, acclaimResult) {
@@ -188,7 +203,7 @@ function buildCriticMatches(genres, buckets) {
     { name: "Indie Curator", focus: ["indie", "alternative", "bedroom pop", "rock"], note: "인디/얼터너티브 확장 추천에 강함" },
     { name: "K-pop Analyst", focus: ["k-pop", "korean", "pop", "r&b"], note: "아이돌 팝과 한국 R&B 흐름을 잘 잡음" },
     { name: "Club DJ", focus: ["electronic", "house", "techno", "edm"], note: "전자음악과 댄스 플로어 계열 발견에 적합" },
-    { name: "Deep Listener", focus: ["ambient", "jazz", "classical", "deep listening"], note: "앨범 단위 감상과 사운드 질감 분석에 적합" }
+    { name: "Deep Listener", focus: ["ambient", "jazz", "classical", "experimental"], note: "앨범 단위 감상과 사운드 질감 분석에 적합" }
   ];
 
   return critics
