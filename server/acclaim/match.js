@@ -119,7 +119,9 @@ export function bestTitleMatch(groups, album, artistNames = []) {
 // Chooses the MusicBrainz artist for a streaming artist name. Prefers an exact
 // match on name, sort name or alias, ignores special-purpose entries such as
 // "[unknown]" or "[Hikaru Utada's son]", and falls back to a very high score.
-export function pickArtist(candidates, name) {
+// Candidates whose name or alias is exactly this name. More than one means
+// different artists share it.
+export function exactArtists(candidates, name) {
   const want = foldText(name).replace(/\s/g, "");
   const real = candidates.filter((candidate) => !/^\[.*\]$/.test(String(candidate.name || "").trim()));
   const names = (candidate) => [
@@ -128,8 +130,12 @@ export function pickArtist(candidates, name) {
     reverseSortName(candidate["sort-name"]),
     ...(candidate.aliases || []).flatMap((alias) => [alias.name, alias["sort-name"], reverseSortName(alias["sort-name"])])
   ];
-  const exact = real.find((candidate) => names(candidate).some((value) => value && foldText(value).replace(/\s/g, "") === want));
-  return exact || real.find((candidate) => (candidate.score ?? 0) >= 95) || null;
+  return real.filter((candidate) => names(candidate).some((value) => value && foldText(value).replace(/\s/g, "") === want));
+}
+
+export function pickArtist(candidates, name) {
+  const real = candidates.filter((candidate) => !/^\[.*\]$/.test(String(candidate.name || "").trim()));
+  return exactArtists(candidates, name)[0] || real.find((candidate) => (candidate.score ?? 0) >= 95) || null;
 }
 
 function reverseSortName(value) {

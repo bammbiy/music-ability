@@ -42,6 +42,56 @@ const wikidata = {
   }
 };
 
+test("artist profiles carry genres by votes, country and listeners", { timeout: 20000 }, async () => {
+  const id = "89e95aa3-bd49-4af3-9c87-0d88b2093bb0";
+  const mock = mockFetch([
+    [/ws\/2\/artist\/\?/, { artists: [{ id, name: "wave to earth", score: 100, country: "KR" }] }],
+    [/ws\/2\/artist\/89e95aa3/, { id, country: "KR", genres: [{ name: "pop", count: 1 }, { name: "indie rock", count: 5 }, { name: "wrong", count: 0 }] }],
+    [/popularity\/artist/, [{ artist_mbid: id, total_user_count: 4200 }]]
+  ]);
+  try {
+    const { status, record } = await createSources({ pace: 0 }).collectArtist({ key: "wave to earth", artist: "wave to earth" });
+    assert.equal(status, "ok");
+    assert.deepEqual([record.genres, record.country, record.listeners], [["indie rock", "pop"], "KR", 4200]);
+  } finally {
+    mock.restore();
+  }
+});
+
+test("artists sharing a name are told apart by the album played", async () => {
+  const credit = (id) => [{ name: "Silica Gel", artist: { id, name: "Silica Gel" } }];
+  const mock = mockFetch([
+    [/artist\/\?/, { artists: [{ id: "es", name: "Silica Gel", score: 100, country: "ES" }, { id: "kr", name: "Silica Gel", score: 98, country: "KR" }] }],
+    [/release-group\/\?/, { "release-groups": [{ id: "rg", score: 100, title: "POWER ANDRE 99", "artist-credit": credit("kr") }] }],
+    [/artist\/kr/, { id: "kr", country: "KR", genres: [] }],
+    [/artist\/es/, { id: "es", country: "ES", genres: [] }],
+    [/popularity\/artist/, []]
+  ]);
+  try {
+    const { record } = await createSources({ pace: 0 }).collectArtist({ key: "silica gel", artist: "Silica Gel", album: "POWER ANDRE 99" });
+    assert.equal(record.country, "KR");
+  } finally {
+    mock.restore();
+  }
+});
+
+test("requests to one host are spaced and a busy answer is retried", { timeout: 20000 }, async () => {
+  const times = [];
+  const original = globalThis.fetch;
+  globalThis.fetch = async () => {
+    times.push(Date.now());
+    return times.length === 1 ? new Response("busy", { status: 503 }) : new Response(JSON.stringify({ artists: [] }));
+  };
+  try {
+    const { status } = await createSources().collectArtist({ key: "x", artist: "X" });
+    assert.equal(status, "not_found");
+    assert.equal(times.length, 2);
+    assert.ok(times[1] - times[0] >= 2000, `waited ${times[1] - times[0]}ms`);
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
 test("collects identity, critic scores and ratings from open sources", { timeout: 20000 }, async () => {
   const mock = mockFetch([
     [/musicbrainz\.org\/ws\/2\/release-group\/\?/, musicbrainzSearch],
@@ -64,7 +114,7 @@ test("collects identity, critic scores and ratings from open sources", { timeout
     [/ws\.audioscrobbler\.com/, { album: { listeners: "3000000", playcount: "150000000" } }]
   ]);
   try {
-    const sources = createSources({ contact: "dev@example.com", discogsToken: "t", lastfmKey: "k" });
+    const sources = createSources({ pace: 0, contact: "dev@example.com", discogsToken: "t", lastfmKey: "k" });
     const { status, partial, record } = await sources.collect({ key: "radiohead::ok computer", artist: "Radiohead", album: "OK Computer" });
 
     assert.equal(status, "ok");
@@ -101,7 +151,7 @@ test("collects identity, critic scores and ratings from open sources", { timeout
 test("reports not_found when no source knows the album", { timeout: 20000 }, async () => {
   const mock = mockFetch([[/musicbrainz\.org/, { "release-groups": [] }]]);
   try {
-    const { status } = await createSources().collect({ key: "x::y", artist: "Nobody", album: "Nothing" });
+    const { status } = await createSources({ pace: 0 }).collect({ key: "x::y", artist: "Nobody", album: "Nothing" });
     assert.equal(status, "not_found");
   } finally {
     mock.restore();
@@ -111,7 +161,7 @@ test("reports not_found when no source knows the album", { timeout: 20000 }, asy
 test("reports error when the network fails, so it is retried sooner", { timeout: 20000 }, async () => {
   const mock = mockFetch([[/musicbrainz\.org/, new TypeError("fetch failed")]]);
   try {
-    const { status, error } = await createSources().collect({ key: "x::y", artist: "A", album: "B" });
+    const { status, error } = await createSources({ pace: 0 }).collect({ key: "x::y", artist: "A", album: "B" });
     assert.equal(status, "error");
     assert.match(error, /musicbrainz/);
   } finally {
@@ -140,7 +190,7 @@ test("falls back to the artist catalog when names and titles are written differe
     [/query\.wikidata\.org/, { results: { bindings: [] } }]
   ]);
   try {
-    const sources = createSources();
+    const sources = createSources({ pace: 0 });
     const { status, record } = await sources.collect({ key: "k", artist: "Jang Beom June", album: "Jang Beom June 1st Album" });
     assert.equal(status, "ok");
     assert.equal(record.mbid, "rg-1");
@@ -168,7 +218,7 @@ test("retries when MusicBrainz asks to slow down", { timeout: 20000 }, async () 
     return new Response("{}", { status: 404 });
   };
   try {
-    const { status } = await createSources().collect({ key: "a::b", artist: "A", album: "B" });
+    const { status } = await createSources({ pace: 0 }).collect({ key: "a::b", artist: "A", album: "B" });
     assert.equal(status, "not_found");
     assert.ok(calls >= 2);
   } finally {
@@ -185,7 +235,7 @@ test("a blocked optional source marks the result partial so it is retried sooner
     [/en\.wikipedia\.org/, new TypeError("fetch failed")]
   ]);
   try {
-    const { status, partial, error } = await createSources().collect({ key: "k", artist: "Radiohead", album: "OK Computer" });
+    const { status, partial, error } = await createSources({ pace: 0 }).collect({ key: "k", artist: "Radiohead", album: "OK Computer" });
     assert.equal(status, "ok");
     assert.equal(partial, true);
     assert.match(error, /wikipedia/);

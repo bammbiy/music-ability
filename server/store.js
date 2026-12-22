@@ -40,6 +40,15 @@ database.exec(`
     expires_at TEXT NOT NULL
   );
 
+  -- Public facts about artists (genres, listener counts); nothing about users.
+  CREATE TABLE IF NOT EXISTS artist_profiles (
+    artist_key TEXT PRIMARY KEY,
+    status TEXT NOT NULL CHECK (status IN ('ok', 'not_found', 'error')),
+    record_json TEXT NOT NULL,
+    fetched_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL
+  );
+
   CREATE TABLE IF NOT EXISTS album_ratings (
     user_id TEXT NOT NULL,
     album_key TEXT NOT NULL,
@@ -153,6 +162,30 @@ export function saveAlbumScore({ key, artist, album, status, record, ttlMs }) {
       fetched_at = excluded.fetched_at,
       expires_at = excluded.expires_at
   `).run(key, artist, album, status, JSON.stringify(record), new Date(now).toISOString(), new Date(now + ttlMs).toISOString());
+}
+
+export function getArtistProfiles(keys) {
+  const now = new Date().toISOString();
+  const statement = database.prepare("SELECT status, record_json FROM artist_profiles WHERE artist_key = ? AND expires_at > ?");
+  const found = new Map();
+  for (const key of keys) {
+    const row = statement.get(key, now);
+    if (row) found.set(key, { status: row.status, record: JSON.parse(row.record_json) });
+  }
+  return found;
+}
+
+export function saveArtistProfile({ key, status, record, ttlMs }) {
+  const now = Date.now();
+  database.prepare(`
+    INSERT INTO artist_profiles (artist_key, status, record_json, fetched_at, expires_at)
+    VALUES (?, ?, ?, ?, ?)
+    ON CONFLICT(artist_key) DO UPDATE SET
+      status = excluded.status,
+      record_json = excluded.record_json,
+      fetched_at = excluded.fetched_at,
+      expires_at = excluded.expires_at
+  `).run(key, status, JSON.stringify(record), new Date(now).toISOString(), new Date(now + ttlMs).toISOString());
 }
 
 export function listAlbumRecords(limit = 5000) {

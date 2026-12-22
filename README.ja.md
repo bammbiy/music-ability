@@ -26,7 +26,7 @@ Node.js 24以上が必要です。依存関係のインストールやビルド�
 npm start
 ```
 
-ブラウザで `http://localhost:3003` を開きます。Spotifyのキーがなくても `http://localhost:3003/dashboard.html?demo=1` でデモ画面を見られます。
+ブラウザで `http://127.0.0.1:3003` を開きます。Spotifyのキーがなくても `http://127.0.0.1:3003/dashboard.html?demo=1` でデモ画面を見られます。
 
 | コマンド | 内容 |
 | --- | --- |
@@ -34,6 +34,7 @@ npm start
 | `npm run check` | サーバーとブラウザコードの構文チェック |
 | `npm test` | 単体テストとログインフロー全体のテスト |
 | `npm run probe -- "Frank Ocean" "Blonde"` | アルバム1枚を実際のAPIで収集し、出典ごとの結果を出力（キャッシュは使用しない） |
+| `npm run collect` | 基準アルバム30枚（`scripts/reference-albums.json`）または自分で作ったリストのアルバムとアーティストの資料をキャッシュに集め、地域別の収集率を出力 |
 | `npm run learn-weights` | スコアへのフィードバックから推奨の重みを出力（回答が50件以上必要） |
 | `npm run backup` | SQLiteデータベースを `data/backups` にコピー |
 
@@ -44,7 +45,7 @@ npm start
 ```dotenv
 SPOTIFY_CLIENT_ID=your_spotify_client_id
 SPOTIFY_CLIENT_SECRET=your_spotify_client_secret
-SPOTIFY_REDIRECT_URI=http://localhost:3003/callback
+SPOTIFY_REDIRECT_URI=http://127.0.0.1:3003/callback
 SESSION_SECRET=use_a_long_random_value
 PORT=3003
 APPLE_MUSICKIT_DEVELOPER_TOKEN=
@@ -54,10 +55,14 @@ ACCLAIM_CONTACT=
 ### Spotify
 
 1. [Spotify Developer Dashboard](https://developer.spotify.com/dashboard)でアプリを作成します。
-2. Redirect URIに `http://localhost:3003/callback` を登録します。
+2. Redirect URIに `http://127.0.0.1:3003/callback` を登録します。
 3. Client IDとSecretを `.env` に入れて、サーバーを再起動します。
 
 開発モードのアプリでは、ダッシュボードに登録したユーザーだけがログインできます。許可される人数と正式承認の条件はSpotifyのポリシーを確認してください。
+
+Spotifyはローカルのアドレスとして `localhost` を受け付けないため、`127.0.0.1` を使います。`localhost` で開いてログインすると、アプリが `127.0.0.1` に移動させます。
+
+Spotifyは2026年2月から、小規模なアプリに人気度とアーティストの一括取得を提供していません。足りないジャンルと知名度はMusicBrainzとListenBrainzで補います。初回の分析では資料を集めるのに数分かかり、画面は自動で更新されます。
 
 ### Apple Music
 
@@ -79,10 +84,10 @@ YouTube Data APIは、YouTube Musicの個人の再生履歴を提供していま
 
 | 出典 | 取得する値 | 設定 |
 | --- | --- | --- |
-| MusicBrainz | アルバムの識別、発売日、コミュニティ評価 | 標準、`ACCLAIM_CONTACT` を推奨 |
+| MusicBrainz | アルバムの識別、最初の発売日、コミュニティ評価、アーティストのジャンルと国 | 標準、`ACCLAIM_CONTACT` を推奨 |
 | Wikidata | メディア別の批評スコア、受賞とノミネート、Wikipediaに掲載されている言語数 | 標準 |
 | 英語版Wikipedia | アルバム記事の評価表（Music ratings） | 標準（CC BY-SA） |
-| ListenBrainz | リスナー数 | 標準 |
+| ListenBrainz | アルバムとアーティストのリスナー数 | 標準 |
 | Discogs | コミュニティ評価、所有数 | `DISCOGS_TOKEN` |
 | Last.fm | リスナー数、再生数 | `LASTFM_API_KEY` |
 
@@ -104,6 +109,7 @@ YouTube Data APIは、YouTube Musicの個人の再生履歴を提供していま
 - 販売認定（ゴールド、プラチナ）は受賞として数えません。
 - 信頼度は 重みの合計 / (重みの合計 + 1.5) です。全体の信頼度が60%を下回ると、批評指標がスコアに占める割合もその分だけ減ります。
 - 批評スコアのあるアルバムが再生割合の30%未満、または3枚未満の場合は、批評指標を外して残りの指標で計算します。
+- 資料のある指標の重みの合計が全体の半分に満たない場合、総合スコアは出しません。
 - キャッシュされたアルバムが増えると、メディアごとの点のつけ方の傾向を学習して基準を合わせます。参加ユーザーが30人を超えると、上位何%かも表示します。
 
 ### アルバムのマッチング

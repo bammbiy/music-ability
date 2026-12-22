@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { checkDatabase, closeDatabase, deleteAlbumRating, deleteUserData, getAlbumCacheStats, getLatestScores, getUserRatings, hasConsent, saveAlbumRating, saveAnalysisSnapshot, saveConsent, saveFeedback } from "./store.js";
 import { albumKey } from "./acclaim/score.js";
 import { buildAnalysis } from "./analysis.js";
+import { artistsToFill, fillFromProfiles } from "./acclaim/artists.js";
 import { createAcclaimService } from "./acclaim/index.js";
 import { demoDataset } from "./demo.js";
 
@@ -19,7 +20,7 @@ loadEnv();
 const PORT = Number(process.env.PORT || 3003);
 const SPOTIFY_CLIENT_ID = process.env.SPOTIFY_CLIENT_ID || "";
 const SPOTIFY_CLIENT_SECRET = process.env.SPOTIFY_CLIENT_SECRET || "";
-const SPOTIFY_REDIRECT_URI = process.env.SPOTIFY_REDIRECT_URI || `http://localhost:${PORT}/callback`;
+const SPOTIFY_REDIRECT_URI = process.env.SPOTIFY_REDIRECT_URI || `http://127.0.0.1:${PORT}/callback`;
 // Overridable only so integration tests can point at a local fake Spotify.
 const SPOTIFY_ACCOUNTS_URL = process.env.SPOTIFY_ACCOUNTS_URL || "https://accounts.spotify.com";
 const SPOTIFY_API_URL = process.env.SPOTIFY_API_URL || "https://api.spotify.com";
@@ -56,13 +57,8 @@ const sessions = new Map();
 const rateLimits = new Map();
 const mediaCache = new Map();
 const spotifyScopes = [
-  "user-read-private",
-  "user-read-email",
-  "user-top-read",
-  "user-read-recently-played",
-  "playlist-read-private",
-  "playlist-read-collaborative",
-  "user-library-read"
+  // Only what the analysis reads. The account id from /v1/me needs no scope.
+  "user-top-read"
 ];
 
 const mimeTypes = {
@@ -219,6 +215,14 @@ async function handleLogin(req, res) {
     return;
   }
 
+  // Spotify only accepts 127.0.0.1 for local apps, not localhost. The session
+  // cookie belongs to one host, so start on the host Spotify will return to.
+  const callback = new URL(SPOTIFY_REDIRECT_URI);
+  if (/^localhost(:|$)/.test(req.headers.host || "") && callback.hostname === "127.0.0.1") {
+    redirect(res, `${callback.origin}/login`);
+    return;
+  }
+
   const sessionId = getOrCreateSession(req, res);
   const state = randomBytes(16).toString("hex");
   sessions.get(sessionId).state = state;
@@ -326,10 +330,9 @@ async function handleAnalysis(req, res, url) {
     throw new HttpError(401, "spotify_reauth_required");
   }
 
-  const [topArtists, topTracks, recentTracks] = await Promise.all([
-    spotifyGet(session, `${SPOTIFY_API_URL}/v1/me/top/artists?limit=30&time_range=medium_term`),
-    spotifyGet(session, `${SPOTIFY_API_URL}/v1/me/top/tracks?limit=30&time_range=medium_term`),
-    spotifyGet(session, `${SPOTIFY_API_URL}/v1/me/player/recently-played?limit=30`)
+  const [topArtists, topTracks] = await Promise.all([
+    spotifyGet(session, `${SPOTIFY_API_URL}/v1/me/top/artists?limit=50&time_range=medium_term`),
+    spotifyGet(session, `${SPOTIFY_API_URL}/v1/me/top/tracks?limit=50&time_range=medium_term`)
   ]);
 
   const artistById = new Map();
@@ -353,8 +356,7 @@ async function handleAnalysis(req, res, url) {
     provider: "spotify",
     generatedAt: new Date().toISOString(),
     artists: [...artistById.values()],
-    tracks: (topTracks.items || []).map((track) => normalizeTrack(track, artistById)),
-    recentTracks: (recentTracks.items || []).map((item) => normalizeTrack(item.track, artistById))
+    tracks: (topTracks.items || []).map((track) => normalizeTrack(track, artistById))
   };
 
   rememberDataset(session, dataset);
@@ -363,10 +365,15 @@ async function handleAnalysis(req, res, url) {
 
 function analyze(dataset, { sample = false, userId = "" } = {}) {
   const albums = (dataset.tracks || []).map((track) => ({ artist: track.artists?.[0]?.name, album: track.album }));
-  return buildAnalysis(dataset, {
-    acclaim: acclaim.lookup(albums, { sample, excludeUserId: userId }),
+  const artists = sample ? { profiles: new Map(), pending: 0 } : acclaim.lookupArtists(artistsToFill(dataset));
+  const acclaimData = acclaim.lookup(albums, { sample, excludeUserId: userId });
+  const filled = fillFromProfiles(dataset, artists.profiles, acclaimData.summaries);
+  const analysis = buildAnalysis(filled.dataset, {
+    acclaim: acclaimData,
     population: sample ? [] : populationScores()
   });
+  analysis.enrichment = { pending: artists.pending, genres: filled.genresFilled, popularity: filled.popularityFilled };
+  return analysis;
 }
 
 function analyzeForSession(session, dataset) {
@@ -374,9 +381,9 @@ function analyzeForSession(session, dataset) {
   const mine = getUserRatings(session.analysisConsent ? session.userId : "", analysis.listenedAlbums.map((album) => album.key));
   analysis.listenedAlbums = analysis.listenedAlbums.map((album) => ({ ...album, myRating: mine.get(album.key) ?? null }));
   analysis.ratingsEnabled = Boolean(session.analysisConsent && session.userId);
-  const settled = !["collecting", "updating"].includes(analysis.acclaim.status);
+  const settled = !["collecting", "updating"].includes(analysis.acclaim.status) && !analysis.enrichment.pending;
   // Store one snapshot per dataset, once album scores have settled.
-  if (settled && !session.lastDatasetSaved && session.analysisConsent && session.userId) {
+  if (settled && analysis.score !== null && !session.lastDatasetSaved && session.analysisConsent && session.userId) {
     session.lastSnapshotId = saveAnalysisSnapshot({ userId: session.userId, provider: dataset.provider, analysis });
     session.lastDatasetSaved = true;
   }
@@ -577,8 +584,7 @@ function normalizeAppleDataset(payload) {
     provider: "apple",
     generatedAt: new Date().toISOString(),
     artists: [...artists.values()],
-    tracks,
-    recentTracks: tracks
+    tracks
   };
 }
 
@@ -667,9 +673,17 @@ async function hydrateArtistGenres(session, artistById, missingArtists) {
   for (let i = 0; i < ids.length; i += 50) {
     const chunk = ids.slice(i, i + 50);
     if (chunk.length === 0) continue;
-    const data = await spotifyGet(session, `${SPOTIFY_API_URL}/v1/artists?ids=${chunk.join(",")}`);
+    let data;
+    try {
+      data = await spotifyGet(session, `${SPOTIFY_API_URL}/v1/artists?ids=${chunk.join(",")}`);
+    } catch (error) {
+      // Spotify removed this lookup for small apps (February 2026). Genres are
+      // optional here: open artist profiles fill them in afterwards.
+      if (error instanceof HttpError && error.status === 401) throw error;
+      return;
+    }
     for (const artist of data.artists || []) {
-      artistById.set(artist.id, normalizeArtist(artist));
+      if (artist) artistById.set(artist.id, normalizeArtist(artist));
     }
   }
 }

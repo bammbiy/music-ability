@@ -2,7 +2,7 @@
 // Pure functions only; network and storage live elsewhere.
 
 import { albumKey, clamp } from "./acclaim/score.js";
-import { classifyGenre } from "./genres.js";
+import { classifyGenre, isSpecificSub } from "./genres.js";
 
 // Share of the final score per metric. Metrics without data (for example,
 // critic scores that are still being collected) drop out and the rest are
@@ -27,7 +27,17 @@ const RELIABLE_ALBUM_CONFIDENCE = 0.3;
 // Acclaim metrics reach their full share of the score at this confidence;
 // below it their weight shrinks so thin evidence moves the score less.
 const ACCLAIM_FULL_CONFIDENCE = 0.6;
+// Below this share of the full weights there is no score: two or three leftover
+// metrics can land anywhere, often near 100.
+const MIN_SCORE_WEIGHT = 0.5;
 const MIN_POPULATION = 30;
+// Even spread across this many groups scores 100.
+const CHANNEL_TARGET = 6;
+const SUB_TARGET = 12;
+const TAG_TARGET = 20;
+const SPECIFIC_SUB_TARGET = 8;
+const ALBUM_TARGET = 20;
+const POPULARITY_MIN_COVERAGE = 0.5;
 
 export function buildAnalysis(dataset, { acclaim = null, population = [] } = {}) {
   const genreWeights = new Map();
@@ -49,30 +59,35 @@ export function buildAnalysis(dataset, { acclaim = null, population = [] } = {})
     subTags.get(subKey).set(genre, (subTags.get(subKey).get(genre) || 0) + weight);
   };
 
+  // One track carries the same weight however many artists or tags it has.
+  const addGenres = (artistList, weight) => {
+    const tagged = artistList.map((artist) => (artist.genres || []).filter((genre) => classifyGenre(genre))).filter((list) => list.length);
+    for (const list of tagged) {
+      for (const genre of list) addGenre(genre, weight / tagged.length / list.length);
+    }
+  };
+
   tracks.forEach((track, index) => {
     const weight = tracks.length - index;
     for (const artist of track.artists || []) {
       artistWeights.set(artist.name, (artistWeights.get(artist.name) || 0) + weight);
-      for (const genre of artist.genres || []) addGenre(genre, weight);
     }
+    addGenres(track.artists || [], weight);
   });
 
   if (genreWeights.size === 0) {
-    for (const artist of artists) {
-      for (const genre of artist.genres || []) addGenre(genre, 1);
-    }
+    for (const artist of artists) addGenres([artist], 1);
   }
 
   const genres = rankMap(genreWeights);
   const buckets = rankMap(bucketWeights);
   const topArtists = rankMap(artistWeights).slice(0, 8);
-  const avgPopularity = average(tracks.map((track) => track.popularity).filter(Number.isFinite));
-  const mainstream = Math.round(avgPopularity || average(artists.map((artist) => artist.popularity).filter(Number.isFinite)) || 50);
+  const mainstream = mainstreamScore(tracks);
   const diversity = diversityScore(bucketWeights, subWeights, genreWeights);
-  const detailDepth = depthScore(tracks, genres);
-  const discovery = discoveryScore(tracks, artists, mainstream);
+  const detailDepth = depthScore(tracks, subWeights);
+  const discovery = discoveryScore(tracks, mainstream);
   const concentration = concentrationScore(artistWeights);
-  const newReleaseSense = newReleaseScore(tracks, dataset.generatedAt);
+  const newReleaseSense = newReleaseScore(withOriginalDates(tracks, acclaim), dataset.generatedAt);
   const acclaimResult = acclaimMetrics(tracks, acclaim);
   const parts = {
     diversity,
@@ -85,7 +100,8 @@ export function buildAnalysis(dataset, { acclaim = null, population = [] } = {})
   };
   const acclaimScale = Math.min(1, acclaimResult.confidence / ACCLAIM_FULL_CONFIDENCE);
   const weights = { ...SCORE_WEIGHTS, criticTaste: SCORE_WEIGHTS.criticTaste * acclaimScale, hiddenGems: SCORE_WEIGHTS.hiddenGems * acclaimScale };
-  const score = weightedScore(parts, weights);
+  const measured = Object.keys(SCORE_WEIGHTS).filter((key) => Number.isFinite(parts[key])).reduce((sum, key) => sum + SCORE_WEIGHTS[key], 0);
+  const score = measured >= MIN_SCORE_WEIGHT ? weightedScore(parts, weights) : null;
 
   return {
     source: dataset.source,
@@ -103,7 +119,7 @@ export function buildAnalysis(dataset, { acclaim = null, population = [] } = {})
       label: scoreLabel(score)
     },
     weights: activeWeights(parts, weights),
-    percentile: percentileOf(score, population),
+    percentile: score === null ? null : percentileOf(score, population),
     acclaim: acclaimResult.report,
     listenedAlbums: listenedAlbums(tracks, acclaim),
     buckets: withSubGenres(withPercent(buckets).slice(0, 8), subWeights, subTags),
@@ -124,10 +140,12 @@ export function buildAnalysis(dataset, { acclaim = null, population = [] } = {})
 // Broad channels carry the most weight; sub-genres add spread inside a channel
 // (indie rock and art rock count as more varied than indie rock alone).
 function diversityScore(bucketWeights, subWeights, genreWeights) {
-  const bucketEntropy = normalizedEntropy([...bucketWeights.values()]);
-  const subEntropy = normalizedEntropy([...subWeights.values()]);
-  const genreEntropy = normalizedEntropy([...genreWeights.values()]);
-  return Math.round(bucketEntropy * 0.45 + subEntropy * 0.25 + genreEntropy * 0.3);
+  // No genre data at all: leave the metric out instead of scoring it 0.
+  if (!bucketWeights.size) return null;
+  const channels = spreadScore([...bucketWeights.values()], CHANNEL_TARGET);
+  const subs = spreadScore([...subWeights.values()], SUB_TARGET);
+  const tags = spreadScore([...genreWeights.values()], TAG_TARGET);
+  return Math.round(channels * 0.45 + subs * 0.25 + tags * 0.3);
 }
 
 function withSubGenres(buckets, subWeights, subTags) {
@@ -146,16 +164,32 @@ function withSubGenres(buckets, subWeights, subTags) {
   });
 }
 
-function depthScore(tracks, genres) {
-  const detailedGenres = genres.filter((genre) => genre.name.includes(" ") || genre.name.includes("-")).length;
+// Specific sub-genres (not catch-alls like "Pop") and how many different albums
+// the tracks come from. Null without genre data.
+function depthScore(tracks, subWeights) {
+  const specific = [...subWeights.keys()].filter((key) => isSpecificSub(key.split("\u0000")[1])).length;
   const albums = new Set(tracks.map((track) => track.album).filter(Boolean)).size;
-  return Math.round(Math.min(100, detailedGenres * 10) * 0.6 + Math.min(100, albums * 8) * 0.4);
+  const albumPart = Math.min(100, (albums / clamp(tracks.length, 10, ALBUM_TARGET)) * 100);
+  if (!subWeights.size) return null;
+  return Math.round(Math.min(100, (specific / SPECIFIC_SUB_TARGET) * 100) * 0.6 + albumPart * 0.4);
 }
 
-function discoveryScore(tracks, artists, mainstream) {
+function discoveryScore(tracks, mainstream) {
+  // "Lesser known" cannot be judged without popularity data.
+  if (mainstream === null) return null;
   const uniqueArtists = new Set(tracks.flatMap((track) => (track.artists || []).map((artist) => artist.name))).size;
-  const artistPart = Math.min(100, uniqueArtists * 12);
-  return Math.max(0, Math.min(100, Math.round(artistPart * 0.55 + (100 - mainstream) * 0.45)));
+  const artistPart = Math.min(100, (uniqueArtists / clamp(tracks.length / 2, 8, 25)) * 100);
+  return Math.round(clamp(artistPart * 0.55 + (100 - mainstream) * 0.45));
+}
+
+// Average popularity of the tracks, or of their main artist where the service
+// gives no track popularity. Null when too few tracks have either.
+function mainstreamScore(tracks) {
+  const known = tracks
+    .map((track) => (Number.isFinite(track.popularity) ? track.popularity : track.artists?.[0]?.popularity))
+    .filter(Number.isFinite);
+  if (!known.length || known.length < tracks.length * POPULARITY_MIN_COVERAGE) return null;
+  return Math.round(average(known));
 }
 
 function concentrationScore(artistWeights) {
@@ -166,17 +200,18 @@ function concentrationScore(artistWeights) {
   return Math.round(Math.max(0, Math.min(100, 100 - topShare * 100)));
 }
 
-function normalizedEntropy(values) {
-  if (values.length <= 1) return values.length ? 25 : 0;
-  const total = values.reduce((sum, value) => sum + value, 0) || 1;
-  const entropy = values.reduce((sum, value) => {
-    const probability = value / total;
-    return sum - probability * Math.log2(probability);
-  }, 0);
-  return Math.round((entropy / Math.log2(values.length)) * 100);
+// 0 when everything is in one group, 100 when listening is spread as evenly
+// as `target` equal groups. A fixed target matters: dividing by the number of
+// groups present would give two even genres 100 and eight uneven ones less.
+function spreadScore(values, target) {
+  const total = values.reduce((sum, value) => sum + value, 0);
+  if (!total) return 0;
+  const entropy = values.reduce((sum, value) => (value > 0 ? sum - (value / total) * Math.log2(value / total) : sum), 0);
+  return clamp((entropy / Math.log2(target)) * 100);
 }
 
 function scoreLabel(score) {
+  if (score === null) return "자료 부족";
   if (score >= 80) return "탐색형 리스너";
   if (score >= 60) return "균형형 리스너";
   if (score >= 40) return "취향 집중형 리스너";
@@ -188,13 +223,17 @@ export function mapGenreBucket(genre) {
 }
 
 function buildSummary(score, buckets, genres, concentration, acclaimResult) {
-  const mainBucket = buckets[0]?.name || "mixed music";
-  const detail = genres[0]?.name || "genre exploration";
+  const genreText = buckets.length
+    ? `${buckets[0].name} 채널이 가장 크고, 세부적으로는 ${genres[0].name} 취향이 두드러져요.`
+    : "아직 장르 정보가 없어서 장르 지표는 점수에서 뺐어요.";
   const stance = concentration >= 70 ? "여러 아티스트를 폭넓게 찾아 듣는 편이에요." : "좋아하는 아티스트를 깊게 파고드는 편이에요.";
   const critic = acclaimResult.report.status === "ready"
     ? ` 자주 듣는 앨범의 평단·청취자 평가는 평균 ${Math.round(acclaimResult.averageCritic)}점이에요.`
     : "";
-  return `${mainBucket} 채널이 가장 크고, 세부적으로는 ${detail} 취향이 두드러져요. ${stance}${critic} 점수 ${score}점은 음악 실력의 순위가 아니라 장르 다양성, 감상 깊이, 새 음악을 찾는 성향, 평단이 주목한 음악을 듣는 정도를 합친 값이에요.`;
+  const scoreText = score === null
+    ? "점수를 매길 만큼 자료가 모이지 않아서 총점은 아직 비워 뒀어요."
+    : `점수 ${score}점은 음악 실력의 순위가 아니라 장르 다양성, 감상 깊이, 새 음악을 찾는 성향, 평단이 주목한 음악을 듣는 정도를 합친 값이에요.`;
+  return `${genreText} ${stance}${critic} ${scoreText}`;
 }
 
 function buildCriticMatches(genres, buckets) {
@@ -246,6 +285,18 @@ function activeWeights(parts, table = SCORE_WEIGHTS) {
   const active = Object.entries(table).filter(([key, weight]) => Number.isFinite(parts[key]) && weight > 0);
   const sum = active.reduce((total, [, weight]) => total + weight, 0) || 1;
   return Object.fromEntries(active.map(([key, weight]) => [key, Math.round((weight / sum) * 100)]));
+}
+
+// Streaming services date a remaster or reissue by its new release. Use the
+// album's first release when MusicBrainz knows an earlier one.
+function withOriginalDates(tracks, acclaim) {
+  if (!acclaim?.summaries?.size) return tracks;
+  return tracks.map((track) => {
+    const original = acclaim.summaries.get(albumKey(track.artists?.[0]?.name, track.album))?.releaseDate;
+    const first = parseReleaseDate(original);
+    const listed = parseReleaseDate(track.releaseDate);
+    return first !== null && (listed === null || first < listed) ? { ...track, releaseDate: original } : track;
+  });
 }
 
 // How much of the listening is music released in the last six months.

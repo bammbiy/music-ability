@@ -17,11 +17,11 @@ Music Ability: a web app that turns Spotify / Apple Music listening data into an
 
 ## Commands
 
-`npm start` (demo: `/dashboard.html?demo=1`) · `npm run check` · `npm test` · `npm run probe -- "<artist>" "<album>"` (live APIs) · `npm run learn-weights` · `npm run backup`
+`npm start` (demo: `/dashboard.html?demo=1`) · `npm run check` · `npm test` · `npm run probe -- "<artist>" "<album>"` (live APIs) · `npm run collect` (reference albums, minutes) · `npm run learn-weights` · `npm run backup`
 
 ## Code map
 
-`server/app.js` HTTP, sessions, OAuth, APIs · `server/analysis.js` pure scoring (`SCORE_WEIGHTS`) · `server/learning.js` weight suggestions · `server/store.js` SQLite · `server/acclaim/` collection (`sources.js`), matching (`match.js`), Wikipedia parser, evidence model (`score.js`) · `public/` landing + dashboard · `tests/` (flow.test.js runs the real server against fake Spotify/Apple).
+`server/app.js` HTTP, sessions, OAuth, APIs · `server/analysis.js` pure scoring (`SCORE_WEIGHTS`) · `server/learning.js` weight suggestions · `server/store.js` SQLite · `server/acclaim/` collection (`sources.js`), matching (`match.js`), Wikipedia parser, evidence model (`score.js`), genre/popularity fill (`artists.js`) · `public/` landing + dashboard · `tests/` (flow.test.js runs the real server against fake Spotify/Apple).
 
 ## Must always hold (full text in docs/RULES.md)
 

@@ -26,7 +26,7 @@ Node.js 24 or later is required. There are no dependencies to install and no bui
 npm start
 ```
 
-Open `http://localhost:3003` in a browser. Even without Spotify keys, you can see the demo at `http://localhost:3003/dashboard.html?demo=1`.
+Open `http://127.0.0.1:3003` in a browser. Even without Spotify keys, you can see the demo at `http://127.0.0.1:3003/dashboard.html?demo=1`.
 
 | Command | What it does |
 | --- | --- |
@@ -34,6 +34,7 @@ Open `http://localhost:3003` in a browser. Even without Spotify keys, you can se
 | `npm run check` | Syntax check for server and browser code |
 | `npm test` | Unit tests and the full login flow test |
 | `npm run probe -- "Frank Ocean" "Blonde"` | Fetch one album from the real APIs and print the result per source (cache not used) |
+| `npm run collect` | Fill the cache with album and artist data for 30 reference albums (`scripts/reference-albums.json`) or your own list, and print coverage by region |
 | `npm run learn-weights` | Print recommended weights from score feedback (needs at least 50 answers) |
 | `npm run backup` | Copy the SQLite database to `data/backups` |
 
@@ -44,7 +45,7 @@ Copy `.env.example` to create `.env` in the project root. Do not commit `.env` t
 ```dotenv
 SPOTIFY_CLIENT_ID=your_spotify_client_id
 SPOTIFY_CLIENT_SECRET=your_spotify_client_secret
-SPOTIFY_REDIRECT_URI=http://localhost:3003/callback
+SPOTIFY_REDIRECT_URI=http://127.0.0.1:3003/callback
 SESSION_SECRET=use_a_long_random_value
 PORT=3003
 APPLE_MUSICKIT_DEVELOPER_TOKEN=
@@ -54,10 +55,14 @@ ACCLAIM_CONTACT=
 ### Spotify
 
 1. Create an app in the [Spotify Developer Dashboard](https://developer.spotify.com/dashboard).
-2. Register `http://localhost:3003/callback` as a Redirect URI.
+2. Register `http://127.0.0.1:3003/callback` as a Redirect URI.
 3. Put the Client ID and Secret in `.env` and restart the server.
 
 Apps in development mode can only be used to log in by users registered in the dashboard. Check Spotify's policy for the user limit and the conditions for full approval.
+
+Spotify does not accept `localhost` for local apps, so use `127.0.0.1`. If you open the app on `localhost` and log in, it moves you to `127.0.0.1`.
+
+Since February 2026 Spotify no longer gives small apps popularity values or batch artist lookups. Missing genres and popularity are filled in from MusicBrainz and ListenBrainz. The first analysis takes a few minutes to collect them, and the page updates by itself.
 
 ### Apple Music
 
@@ -79,10 +84,10 @@ Ratings are collected for each album you listen to often and are reflected in th
 
 | Source | Values fetched | Setup |
 | --- | --- | --- |
-| MusicBrainz | Album identification, release date, community rating | Default, `ACCLAIM_CONTACT` recommended |
+| MusicBrainz | Album identification, first release date, community rating, artist genres and country | Default, `ACCLAIM_CONTACT` recommended |
 | Wikidata | Review scores by outlet, awards and nominations, number of Wikipedia languages | Default |
 | English Wikipedia | Ratings table in the album article (Music ratings) | Default (CC BY-SA) |
-| ListenBrainz | Listener count | Default |
+| ListenBrainz | Album and artist listener counts | Default |
 | Discogs | Community rating, number of owners | `DISCOGS_TOKEN` |
 | Last.fm | Listener count, play count | `LASTFM_API_KEY` |
 
@@ -104,6 +109,7 @@ For each album, the evidence is combined into one rating score and an evidence c
 - Sales certifications (gold, platinum) are not counted as awards.
 - Confidence is weight sum / (weight sum + 1.5). If the overall confidence is below 60%, the share of the critic metric in the score is reduced by the same proportion.
 - If albums with critic scores make up less than 30% of listening or number fewer than 3, the critic metric is dropped and the score is calculated from the other metrics.
+- If the metrics that have data add up to less than half of the total weight, no overall score is given.
 - As cached albums accumulate, the app learns how generously each outlet tends to score and adjusts the baseline. Once more than 30 users participate, it also shows what top percent you are in.
 
 ### Album matching

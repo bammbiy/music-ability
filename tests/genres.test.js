@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { classifyGenre, GENRE_CHANNELS } from "../server/genres.js";
+import { classifyGenre, GENRE_CHANNELS, localizeGenre } from "../server/genres.js";
 import { buildAnalysis } from "../server/analysis.js";
 
 test("classifyGenre puts regional and specific tags before broad ones", () => {
@@ -24,6 +24,20 @@ test("classifyGenre puts regional and specific tags before broad ones", () => {
     assert.deepEqual(classifyGenre(tag), { channel, sub }, tag);
   }
   assert.ok(GENRE_CHANNELS.length >= 14);
+});
+
+test("localizeGenre puts open tags for Korean and Japanese artists in their regional channel", () => {
+  const sub = (genre, country) => classifyGenre(localizeGenre(genre, country)).sub;
+  assert.equal(sub("indie rock", "KR"), "Korean Indie / Rock");
+  assert.equal(sub("dance-pop", "KR"), "K-pop");
+  assert.equal(sub("dream pop", "KR"), "Korean Indie / Rock");
+  assert.equal(sub("contemporary r&b", "KR"), "Korean R&B");
+  assert.equal(sub("indie pop", "JP"), "J-rock");
+  assert.equal(sub("city pop", "JP"), "City Pop");
+  assert.equal(sub("k-pop", "KR"), "K-pop");
+  assert.equal(sub("shibuya-kei", "JP"), "J-pop");
+  assert.equal(sub("jazz fusion", "JP"), "Jazz Fusion / Nu Jazz");
+  assert.equal(sub("indie rock", "US"), "Indie Rock");
 });
 
 test("classifyGenre ignores catalog tags that are not genres", () => {

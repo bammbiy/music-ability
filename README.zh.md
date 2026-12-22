@@ -26,7 +26,7 @@
 npm start
 ```
 
-在浏览器中打开 `http://localhost:3003`。没有 Spotify 密钥时，也可以在 `http://localhost:3003/dashboard.html?demo=1` 查看演示页面。
+在浏览器中打开 `http://127.0.0.1:3003`。没有 Spotify 密钥时，也可以在 `http://127.0.0.1:3003/dashboard.html?demo=1` 查看演示页面。
 
 | 命令 | 作用 |
 | --- | --- |
@@ -34,6 +34,7 @@ npm start
 | `npm run check` | 检查服务器和浏览器代码的语法 |
 | `npm test` | 单元测试和完整登录流程测试 |
 | `npm run probe -- "Frank Ocean" "Blonde"` | 用真实 API 采集一张专辑，按来源输出结果（不使用缓存） |
+| `npm run collect` | 把 30 张基准专辑（`scripts/reference-albums.json`）或自定义列表的专辑和艺人资料采集到缓存，并按地区输出采集率 |
 | `npm run learn-weights` | 根据分数反馈输出推荐权重（需要至少 50 条回答） |
 | `npm run backup` | 将 SQLite 数据库复制到 `data/backups` |
 
@@ -44,7 +45,7 @@ npm start
 ```dotenv
 SPOTIFY_CLIENT_ID=your_spotify_client_id
 SPOTIFY_CLIENT_SECRET=your_spotify_client_secret
-SPOTIFY_REDIRECT_URI=http://localhost:3003/callback
+SPOTIFY_REDIRECT_URI=http://127.0.0.1:3003/callback
 SESSION_SECRET=use_a_long_random_value
 PORT=3003
 APPLE_MUSICKIT_DEVELOPER_TOKEN=
@@ -54,10 +55,14 @@ ACCLAIM_CONTACT=
 ### Spotify
 
 1. 在 [Spotify Developer Dashboard](https://developer.spotify.com/dashboard) 创建应用。
-2. 将 `http://localhost:3003/callback` 注册为 Redirect URI。
+2. 将 `http://127.0.0.1:3003/callback` 注册为 Redirect URI。
 3. 把 Client ID 和 Secret 填入 `.env`，然后重启服务器。
 
 开发模式的应用只有在控制台中登记过的用户才能登录。允许的人数和正式审批条件请查看 Spotify 的政策。
+
+Spotify 不接受 `localhost` 作为本地地址，因此要使用 `127.0.0.1`。如果用 `localhost` 打开并登录，应用会跳转到 `127.0.0.1`。
+
+从 2026 年 2 月起，Spotify 不再向小型应用提供热度和批量查询艺人的接口。缺少的流派和知名度由 MusicBrainz 和 ListenBrainz 补充。首次分析需要几分钟收集资料，页面会自动更新。
 
 ### Apple Music
 
@@ -79,10 +84,10 @@ YouTube Data API 不提供 YouTube Music 的个人收听记录。因此目前只
 
 | 来源 | 获取的值 | 设置 |
 | --- | --- | --- |
-| MusicBrainz | 专辑识别、发行日期、社区评分 | 默认，建议设置 `ACCLAIM_CONTACT` |
+| MusicBrainz | 专辑识别、首次发行日期、社区评分、艺人流派和国家 | 默认，建议设置 `ACCLAIM_CONTACT` |
 | Wikidata | 各媒体的乐评分数、获奖和提名、维基百科收录的语言数 | 默认 |
 | 英文维基百科 | 专辑条目中的评分表（Music ratings） | 默认（CC BY-SA） |
-| ListenBrainz | 听众数 | 默认 |
+| ListenBrainz | 专辑和艺人的听众数 | 默认 |
 | Discogs | 社区评分、收藏数 | `DISCOGS_TOKEN` |
 | Last.fm | 听众数、播放数 | `LASTFM_API_KEY` |
 
@@ -104,6 +109,7 @@ YouTube Data API 不提供 YouTube Music 的个人收听记录。因此目前只
 - 销量认证（金唱片、白金唱片）不算作获奖。
 - 可信度为 权重之和 / (权重之和 + 1.5)。整体可信度低于 60% 时，乐评指标在分数中所占的比重也会相应降低。
 - 如果有乐评分数的专辑占收听比重不足 30%，或者少于 3 张，就去掉乐评指标，用其余指标计算。
+- 如果有资料的指标权重合计不到总权重的一半，就不给出总分。
 - 缓存的专辑积累起来后，会学习各媒体打分的倾向并调整基准。参与用户超过 30 人后，还会显示处于前百分之几。
 
 ### 专辑匹配

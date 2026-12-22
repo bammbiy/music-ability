@@ -14,7 +14,7 @@ const RULES = [
   ["J-pop / Japanese", "City Pop", /city pop/],
   ["J-pop / Japanese", "Anime / Vocaloid", /anime|vocaloid|anisong/],
   ["J-pop / Japanese", "Japanese Hip-hop / R&B", /japanese (hip.?hop|rap|r&b)|j-rap/],
-  ["J-pop / Japanese", "J-pop", /j-?pop|japanese|\bj-/],
+  ["J-pop / Japanese", "J-pop", /j-?pop|japanese|\bj-|shibuya-kei|kay[oō]kyoku|yakousei/],
   ["Latin", "Reggaeton / Urbano", /reggaet[oó]n|urbano|latin trap|dembow/],
   ["Latin", "Regional Mexicano", /mexican|corrido|banda|norte[nñ]o|ranchera|mariachi|m[uú]sica mexicana/],
   ["Latin", "Latin Pop", /latin pop|pop latino/],
@@ -33,7 +33,7 @@ const RULES = [
   ["R&B / Soul", "Neo Soul", /neo.?soul/],
   ["R&B / Soul", "Alternative R&B", /alternative r&b|alt r&b|indie r&b/],
   ["R&B / Soul", "R&B", /r&b|rhythm and blues|\brnb\b/],
-  ["R&B / Soul", "Classic Soul / Funk", /motown|classic soul|northern soul|\bfunk\b|\bsoul\b/],
+  ["R&B / Soul", "Classic Soul / Funk", /motown|classic soul|northern soul|\bfunk\b|\bsoul\b|doo-?wop/],
   ["R&B / Soul", "Gospel", /gospel/],
 
   ["Metal", "Extreme Metal", /death|black metal|grind|deathcore|thrash/],
@@ -87,6 +87,37 @@ const RULES = [
 
 // Tags that describe the catalog, not a genre (Apple returns "Music" on every song).
 const IGNORED = new Set(["music", "musique", "musik", "音楽", "음악"]);
+
+// Channel-wide or catch-all sub-genres. Everything else counts as a specific
+// taste when measuring depth.
+const BROAD_SUBS = new Set([
+  "K-pop", "Korean Other", "J-pop", "Latin Pop", "Latin Other", "Hip-hop", "R&B", "Metal", "Punk / Hardcore",
+  "Indie / Alternative", "Rock", "Pop", "Electronic / Dance", "Jazz", "Blues", "Classical", "Ambient", "Folk", "Other"
+]);
+
+export function isSpecificSub(sub) {
+  return !BROAD_SUBS.has(sub);
+}
+
+const REGION_PREFIX = { KR: "korean", JP: "japanese" };
+const REGION_POP = { KR: "k-pop", JP: "j-pop" };
+
+// MusicBrainz tags a Korean indie band "indie rock" where Spotify says "korean
+// indie". Add the region so both land in the same channel. Styles without a
+// regional sub-genre (jazz, electronic, classical) keep their own channel.
+export function localizeGenre(genre, country) {
+  const value = String(genre || "").toLowerCase();
+  const prefix = REGION_PREFIX[country];
+  if (!prefix || /\b[kj]-|korean|japanese|city pop|anime|vocaloid|visual kei/.test(value)) return value;
+  if (/indie|rock|alternative|shoegaze|dream pop|punk|folk/.test(value)) {
+    return `${prefix} ${/rock|punk|shoegaze|folk|indie|alternative/.test(value) ? value : `indie ${value}`}`;
+  }
+  if (/hip.?hop|\brap\b|\btrap\b|boom bap|drill/.test(value)) return `${prefix} hip hop`;
+  if (/r&b|soul/.test(value)) return `${prefix} r&b`;
+  if (country === "KR" && /ballad/.test(value)) return "korean ballad";
+  if (/\bpop\b/.test(value)) return REGION_POP[country];
+  return value;
+}
 
 export const GENRE_CHANNELS = [...new Set(RULES.map(([channel]) => channel)), "Other"];
 

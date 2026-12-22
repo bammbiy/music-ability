@@ -72,8 +72,20 @@ test("calibration aligns sources that grade on different curves", () => {
   assert.ok(calibration.harsh && calibration.generous);
   const harshTop = calibrateScore("harsh", 69, calibration);
   const generousTop = calibrateScore("generous", 89, calibration);
-  assert.equal(harshTop, generousTop);
+  // The 20-point gap mostly closes; 30 albums is not enough to trust it fully.
+  assert.ok(Math.abs(harshTop - generousTop) < 6, `${harshTop} vs ${generousTop}`);
   assert.equal(calibrateScore("unknown", 77, calibration), 77);
+});
+
+test("albums titled with a symbol keep a key", () => {
+  assert.equal(albumKey("Ed Sheeran", "÷ (Deluxe)"), "ed sheeran::÷");
+  assert.notEqual(albumKey("Ed Sheeran", "÷"), albumKey("Ed Sheeran", "×"));
+});
+
+test("listening only to acclaimed albums does not lower their scores", () => {
+  const records = Array.from({ length: 40 }, (_, i) => ({ critics: [{ source: "a", score: 90 + (i % 5) }, { source: "b", score: 90 + (i % 5) }] }));
+  const calibration = learnSourceCalibration(records);
+  assert.equal(calibrateScore("a", 92, calibration), 92);
 });
 
 test("sources with too few samples are left uncalibrated", () => {

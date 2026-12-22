@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { fillFromProfiles, artistsToFill } from "../server/acclaim/artists.js";
 import { acclaimMetrics, buildAnalysis, newReleaseScore, percentileOf } from "../server/analysis.js";
 import { albumKey, summarizeAlbum } from "../server/acclaim/score.js";
 
@@ -104,4 +105,61 @@ test("albums with settled but thin evidence are flagged for ratings", () => {
   assert.equal(flag("Hit"), false);
   assert.equal(flag("Middle"), true);
   assert.equal(flag("Unknown"), true);
+});
+
+const listen = (genreLists, extra = {}) => ({
+  generatedAt: "2024-06-01T00:00:00Z",
+  tracks: genreLists.map((list, index) => ({ name: `t${index}`, album: `a${index}`, popularity: 50, artists: [{ name: `n${index}`, genres: list }], ...extra }))
+});
+const diversityOf = (genreLists) => buildAnalysis(listen(genreLists)).metrics.diversity;
+
+test("more genres always means more diversity than a few even ones", () => {
+  const two = diversityOf([["jazz"], ["techno"], ["techno"], ["jazz"]]);
+  const many = diversityOf([["jazz"], ["techno"], ["k-pop"], ["metal"], ["reggae"], ["folk"], ["k-pop"], ["k-pop"]]);
+  assert.equal(diversityOf([["jazz"], ["jazz"]]), 0);
+  assert.ok(two < 50, `two genres: ${two}`);
+  assert.ok(many > two + 20, `many genres: ${many}`);
+});
+
+test("an artist with many tags does not outweigh one with a single tag", () => {
+  const result = buildAnalysis(listen([["jazz"], ["house", "techno", "trance", "edm"], ["jazz"]]));
+  // Weights 3 + 1 for jazz, 2 for electronic.
+  assert.deepEqual(result.buckets.map((bucket) => [bucket.name, bucket.percent]), [["Jazz / Blues", 67], ["Electronic", 33]]);
+});
+
+test("missing genre and popularity data leaves metrics out", () => {
+  const result = buildAnalysis(listen([[], []], { popularity: null }));
+  assert.equal(result.score, null);
+  assert.equal(result.metrics.diversity, null);
+  assert.equal(result.metrics.discovery, null);
+  assert.equal(result.metrics.mainstream, null);
+  assert.match(result.summary, /아직 장르 정보가 없어서/);
+});
+
+test("a reissue of an old album is not a new release", () => {
+  const reissue = [{ name: "t", album: "Old", releaseDate: "2024-05-20", popularity: 50, artists: [{ name: "Band", genres: ["rock"] }] }];
+  const dataset = { tracks: reissue, generatedAt: "2024-06-01T00:00:00Z" };
+  assert.equal(buildAnalysis(dataset).metrics.newReleaseSense, 100);
+  const acclaim = acclaimFor([{ artist: "Band", album: "Old", releaseDate: "1975-01-01", critics: [] }]);
+  assert.equal(buildAnalysis(dataset, { acclaim }).metrics.newReleaseSense, 0);
+});
+
+test("open profiles fill only what the service left out", () => {
+  const dataset = { artists: [], tracks: [{ album: "A", artists: [{ name: "Known", genres: ["jazz"], popularity: 20 }, { name: "Blank", genres: [], popularity: null }] }] };
+  assert.deepEqual(artistsToFill(dataset), [{ artist: "Blank", album: "A" }]);
+  const profile = { genres: ["indie rock"], country: "KR", listeners: 5000 };
+  const { dataset: filled, genresFilled, popularityFilled } = fillFromProfiles(dataset, new Map([["known", profile], ["blank", profile]]));
+  const [known, blank] = filled.tracks[0].artists;
+  assert.deepEqual([known.genres, known.popularity], [["jazz"], 20]);
+  assert.deepEqual(blank.genres, ["korean indie rock"]);
+  assert.ok(blank.popularity > 0 && blank.popularity < 100);
+  assert.deepEqual([genresFilled, popularityFilled], [1, 1]);
+
+  // No artist genres: the album's, then the country.
+  const solo = { tracks: [{ album: "A", artists: [{ name: "Blank", genres: [], popularity: null }] }] };
+  const bare = new Map([["blank", { genres: [], country: "KR", listeners: 5000 }]]);
+  const genresOf = (summaries) => fillFromProfiles(solo, bare, summaries).dataset.tracks[0].artists[0].genres;
+  assert.deepEqual(genresOf(new Map([["blank::a", { genres: ["jazz"] }]])), ["jazz"]);
+  assert.deepEqual(genresOf(new Map()), ["korean"]);
+  assert.deepEqual(dataset.tracks[0].artists[1].genres, [], "the original dataset is untouched");
 });

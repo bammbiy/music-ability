@@ -98,15 +98,16 @@ const SOURCE_WEIGHT_BY_KEY = Object.fromEntries(Object.values(CRITIC_SOURCES).ma
 
 const PRIOR_MEAN = 70;
 const PRIOR_VOTES = 10;
+const CALIBRATION_PRIOR = 10;
 
 export function normalizeKey(value) {
-  return String(value || "")
+  const text = String(value || "")
     .normalize("NFKC")
     .toLowerCase()
     .replace(/\s*[([].*?(remaster|deluxe|edition|version|expanded|anniversary|explicit|bonus).*?[)\]]/g, "")
-    .replace(/\s+-\s+(single|ep)$/i, "")
-    .replace(/[^\p{L}\p{N}]+/gu, " ")
-    .trim();
+    .replace(/\s+-\s+(single|ep)$/i, "");
+  // Titles made only of symbols ("÷", "★") keep them, or they would vanish.
+  return text.replace(/[^\p{L}\p{N}]+/gu, " ").trim() || text.trim();
 }
 
 export function albumKey(artist, album) {
@@ -169,37 +170,35 @@ export function popularityFromListeners(listeners) {
   return clamp(Math.round(((Math.log10(count) - low) / (high - low)) * 100));
 }
 
-// Learns each critic source's mean and spread from every album cached so far.
-// Sources grade differently (Pitchfork rarely gives 10, AllMusic is generous),
-// so scores are compared as distance from that source's own average.
+// Learns how lenient each outlet is by comparing it with the average of all
+// outlets on the same albums. An outlet's plain average would not work: people mostly look
+// up good albums, so a high average can mean good albums, not easy grading.
 export function learnSourceCalibration(records, minSamples = 20) {
-  const bySource = new Map();
+  const gaps = new Map();
   for (const record of records) {
-    for (const review of record.critics || []) {
-      if (!Number.isFinite(review.score)) continue;
-      const list = bySource.get(review.source) || [];
-      list.push(review.score);
-      bySource.set(review.source, list);
+    const reviews = (record.critics || []).filter((review) => Number.isFinite(review.score));
+    if (reviews.length < 2) continue;
+    const consensus = reviews.reduce((sum, review) => sum + review.score, 0) / reviews.length;
+    for (const review of reviews) {
+      const list = gaps.get(review.source) || [];
+      list.push(review.score - consensus);
+      gaps.set(review.source, list);
     }
   }
 
   const calibration = {};
-  for (const [source, scores] of bySource) {
-    if (scores.length < minSamples) continue;
-    const mean = scores.reduce((sum, score) => sum + score, 0) / scores.length;
-    const variance = scores.reduce((sum, score) => sum + (score - mean) ** 2, 0) / scores.length;
-    const std = Math.sqrt(variance);
-    if (std < 1) continue;
-    calibration[source] = { mean: round1(mean), std: round1(std), samples: scores.length };
+  for (const [source, list] of gaps) {
+    if (list.length < minSamples) continue;
+    const mean = list.reduce((sum, gap) => sum + gap, 0) / list.length;
+    // Few albums in common: trust the measured gap less.
+    calibration[source] = { offset: round1((mean * list.length) / (list.length + CALIBRATION_PRIOR)), samples: list.length };
   }
   return calibration;
 }
 
 export function calibrateScore(source, score, calibration = {}) {
   const stats = calibration[source];
-  if (!stats) return score;
-  // Common target scale: mean 72, spread 10, the typical shape of Metacritic scores.
-  return clamp(round1(72 + ((score - stats.mean) / stats.std) * 10));
+  return stats ? clamp(round1(score - stats.offset)) : score;
 }
 
 // Combines one album's raw source data into comparable scores.
@@ -257,6 +256,7 @@ export function summarizeAlbum(record, calibration = {}, community = null) {
     artist: record.artist,
     album: record.album,
     releaseDate: record.releaseDate || "",
+    genres: record.musicbrainz?.genres || [],
     criticScore,
     criticCount: critics.length,
     critics: critics.map((review) => ({ source: review.source, label: review.label || review.source, raw: review.raw, score: review.score, via: review.via || "wikidata" })),
@@ -335,12 +335,13 @@ function roundEvidence(item) {
   return { kind: item.kind, score: round1(item.score), weight: Math.round(item.weight * 100) / 100 };
 }
 
-// Maps ListenBrainz listener counts onto 0-100: 10 listeners -> 0, 20k -> 100.
-// ListenBrainz is far smaller than Last.fm, hence the lower range.
+// Maps ListenBrainz listener counts onto 0-100: 100 listeners -> 0, 50k -> 100.
+// Checked in December 2026 against scripts/reference-albums.json: niche albums
+// have 200 to 1,500 listeners there, worldwide hits 13,000 and up.
 export function popularityFromListenBrainz(users) {
   const count = Number(users);
   if (!Number.isFinite(count) || count <= 0) return null;
-  return clamp(Math.round(((Math.log10(count) - 1) / (Math.log10(20_000) - 1)) * 100));
+  return clamp(Math.round(((Math.log10(count) - 2) / (Math.log10(50_000) - 2)) * 100));
 }
 
 export function clamp(value, min = 0, max = 100) {

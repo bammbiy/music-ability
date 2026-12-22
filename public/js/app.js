@@ -19,7 +19,9 @@ const metricInfo = {
 const state = { analysis: null, ratingsEnabled: false };
 
 const POLL_INTERVAL_MS = 5000;
-const POLL_LIMIT = 60;
+// 14 minutes: a first analysis can take that long, and the server keeps the
+// listening data for 15.
+const POLL_LIMIT = 168;
 let pollCount = 0;
 
 const capColors = ["blue", "yellow", "green", "red", "white", "purple", "orange", "grey"];
@@ -63,10 +65,11 @@ async function pollAnalysis() {
 
 function render(data, { initial }) {
   state.analysis = data;
+  const enriching = data.enrichment?.pending > 0;
   state.ratingsEnabled = state.ratingsEnabled || Boolean(data.ratingsEnabled);
   if (data.ratingsEnabled) showConsented();
-  document.querySelector("#score").textContent = String(clampPercent(data.score));
-  document.querySelector("#listener-label").textContent = data.metrics?.label || "";
+  document.querySelector("#score").textContent = Number.isFinite(data.score) ? String(clampPercent(data.score)) : "–";
+  document.querySelector("#listener-label").textContent = !Number.isFinite(data.score) && enriching ? "자료 모으는 중" : data.metrics?.label || "";
   document.querySelector("#summary").textContent = data.summary || "";
   document.querySelector("#vu-needle").style.transform = `rotate(${-VU_SWEEP + clampPercent(data.score) * (VU_SWEEP * 2) / 100}deg)`;
   const valueArc = document.querySelector("#vu-value");
@@ -76,14 +79,18 @@ function render(data, { initial }) {
   }
 
   renderPercentile(data.percentile);
-  if (initial) renderChannels(data.buckets || []);
-  renderKnobs(data.metrics || {}, data.weights || {}, data.acclaim);
+  // Redraw only when genres changed, so the faders do not jump on every poll.
+  const channelKey = JSON.stringify((data.buckets || []).map((bucket) => [bucket.name, bucket.percent]));
+  if (initial || channelKey !== state.channelKey) renderChannels(data.buckets || [], enriching);
+  state.channelKey = channelKey;
+  renderGenreSource(data.enrichment);
+  renderKnobs(data.metrics || {}, data.weights || {}, data.acclaim, enriching);
   renderAcclaim(data.acclaim, data.source === "demo");
   renderRatings(data.listenedAlbums || [], data.source === "demo");
 
-  const settling = ["collecting", "updating"].includes(data.acclaim?.status);
+  const settling = enriching || ["collecting", "updating"].includes(data.acclaim?.status);
   if (settling && !demo && pollCount < POLL_LIMIT) setTimeout(pollAnalysis, POLL_INTERVAL_MS);
-  renderTags(data.buckets || [], data.genres || []);
+  renderTags(data.buckets || [], data.genres || [], enriching);
   renderTracks(data.topTracks || []);
   renderCritics(data.criticMatches || []);
 }
@@ -115,8 +122,22 @@ function drawVuScale() {
   group.innerHTML = markup;
 }
 
-function renderChannels(buckets) {
+function renderGenreSource(enrichment) {
+  const note = document.querySelector("#genre-source");
+  if (!note) return;
+  const parts = [];
+  if (enrichment?.pending) parts.push(`아티스트 ${Number(enrichment.pending)}명의 장르와 인지도를 MusicBrainz와 ListenBrainz에서 찾고 있어요. 다 찾으면 점수가 바뀔 수 있어요.`);
+  else if (enrichment?.genres) parts.push(`음악 서비스가 장르를 알려 주지 않은 아티스트 ${Number(enrichment.genres)}명은 MusicBrainz 장르를 썼어요.`);
+  note.textContent = parts.join(" ");
+  note.hidden = !parts.length;
+}
+
+function renderChannels(buckets, enriching = false) {
   const mixer = document.querySelector("#buckets");
+  if (!buckets.length) {
+    mixer.innerHTML = `<p>${enriching ? "장르 정보를 모으고 있어요." : "장르 정보를 찾지 못했어요."}</p>`;
+    return;
+  }
   const max = Math.max(1, ...buckets.map((bucket) => clampPercent(bucket.percent)));
   mixer.classList.add("is-off");
   mixer.innerHTML = buckets
@@ -145,12 +166,18 @@ function renderPercentile(percentile) {
   element.textContent = `분석한 사람 중 상위 ${Math.max(1, 100 - clampPercent(percentile))}%`;
 }
 
-function renderKnobs(metrics, weights, acclaim) {
-  const waiting = {
+function renderKnobs(metrics, weights, acclaim, enriching = false) {
+  const acclaimWaiting = {
     collecting: "평론 점수를 모으는 중이에요.",
     unreachable: "평론 데이터에 연결하지 못했어요.",
     unavailable: "평론 점수 수집이 꺼져 있어요."
   }[acclaim?.status] || "평론 점수가 있는 앨범이 부족해요.";
+  const waitingFor = (key) => {
+    if (key === "criticTaste" || key === "hiddenGems") return acclaimWaiting;
+    if (key === "newReleaseSense") return "발매일을 아는 곡이 없어요.";
+    const what = key === "discovery" || key === "mainstream" ? "아티스트 인지도" : "장르";
+    return enriching ? `${what} 자료를 모으는 중이에요.` : `${what} 자료가 부족해요.`;
+  };
   document.querySelector("#metrics").innerHTML = Object.entries(metricInfo)
     .filter(([key]) => key in metrics)
     .map(([key, info]) => {
@@ -163,7 +190,7 @@ function renderKnobs(metrics, weights, acclaim) {
           <div class="knob" style="--v: ${value}" role="img" aria-label="${escapeHtml(info.name)} ${ready ? value : "데이터 없음"}"></div>
           <span class="knob-value">${ready ? value : "–"}</span>
           <span class="knob-name">${escapeHtml(info.name)}</span>
-          <span class="knob-help">${escapeHtml(ready ? info.help : waiting)}</span>
+          <span class="knob-help">${escapeHtml(ready ? info.help : waitingFor(key))}</span>
           <span class="knob-weight">${escapeHtml(weightText)}</span>
         </div>
       `;
@@ -317,11 +344,15 @@ function bindRatings() {
 
 // Sub-genres grouped under their channel; the raw tags behind each one go in the tooltip.
 // Older saved analyses have no subs, so they fall back to the flat tag list.
-function renderTags(buckets, genres) {
+function renderTags(buckets, genres, enriching = false) {
   const tape = (name, percent, tags = []) =>
     `<span class="tape"${tags.length ? ` title="${escapeHtml(tags.join(", "))}"` : ""}>${escapeHtml(name)}<small>${clampPercent(percent)}%</small></span>`;
   const grouped = buckets.filter((bucket) => Array.isArray(bucket.subs) && bucket.subs.length);
   const target = document.querySelector("#genres");
+  if (!grouped.length && !genres.length) {
+    target.innerHTML = `<p>${enriching ? "장르 정보를 모으고 있어요." : "장르 정보를 찾지 못했어요."}</p>`;
+    return;
+  }
   if (!grouped.length) {
     target.innerHTML = `<div class="scribble">${genres.map((genre) => tape(genre.name, genre.percent)).join("")}</div>`;
     return;

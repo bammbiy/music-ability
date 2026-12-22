@@ -2,7 +2,7 @@
 
 Full working rules for this repository, moved out of `CLAUDE.md` so that file stays short (it is loaded on every turn). Read the section you need before working in that area.
 
-Data flow: provider listening data, normalized dataset, `acclaim.lookup()` (cache and community ratings; misses are queued for background collection), `buildAnalysis()`, dashboard. The dashboard polls `/api/analysis?cached=1` while albums are being collected.
+Data flow: provider listening data, normalized dataset, `fillFromProfiles()` (missing genres and popularity from cached artist profiles), `acclaim.lookup()` (cache and community ratings; misses are queued for background collection), `buildAnalysis()`, dashboard. The dashboard polls `/api/analysis?cached=1` while albums are being collected.
 
 ## How work is done (workflow)
 
@@ -44,6 +44,8 @@ Scoring fairness
 - A user's own album ratings must never count toward their own analysis (`excludeUserId` in the acclaim lookup); ratings only come from consented users and only for albums in their current listening data.
 - Thin evidence must weigh less (confidence-scaled weights); never inflate a score to hide missing data. Show credibility to the user instead.
 - Score weights change only by a reviewed edit to `SCORE_WEIGHTS`; learned weights are suggestions, not live config.
+- Missing data makes a metric null, never 0 or a middle value. Below half of the full weight there is no total score (`MIN_SCORE_WEIGHT`).
+- Outlet leniency is measured against other outlets on the same albums (`learnSourceCalibration`), never against the outlet's own average.
 - Demo/sample data must be labeled as sample in the UI and never attributed to real outlets.
 
 UI
@@ -53,6 +55,8 @@ UI
 ## Environment notes
 
 - Network hosts needed for acclaim collection: `musicbrainz.org`, `query.wikidata.org`, `en.wikipedia.org`, `api.listenbrainz.org` (optional: `api.discogs.com`, `ws.audioscrobbler.com`).
+- MusicBrainz answers 503 and Wikipedia 429 often from the sandbox (shared IP). `npm run collect` for 30 albums takes several minutes there; run it in the background and rerun for failures. `developer.spotify.com` is blocked.
+- Spotify small-app limits (February 2026): no `popularity`, no `GET /v1/artists?ids=`. Never let either be required.
 - In the Claude Code cloud sandbox, Node's built-in `fetch` only uses the egress proxy with `NODE_USE_ENV_PROXY=1` (Node 22.21+). curl works without it.
 - Integration tests point Spotify and Apple Music at a fake server through `SPOTIFY_ACCOUNTS_URL` / `SPOTIFY_API_URL` / `APPLE_API_URL`; `DATABASE_PATH` selects the SQLite file.
 - Apple Music users are identified by a signed random per-browser cookie (`ma_apple`), not by the Music User Token, which changes on renewal.

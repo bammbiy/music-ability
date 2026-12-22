@@ -72,9 +72,16 @@ function startFakeSpotify() {
     const user = auth.replace(/^Bearer (token|refresh)-/, "").replace(/-refreshed$/, "").replace(/^short-/, "");
 
     if (url.pathname === "/v1/me") return send({ id: user, display_name: user, email: `${user}@example.com` });
+    // "newapi" sees Spotify as it is for small apps since February 2026: no
+    // popularity, no batch artist lookup, and here no genres either.
+    if (user === "newapi") {
+      const strip = ({ popularity, genres, ...rest }) => rest;
+      if (url.pathname === "/v1/me/top/artists") return send({ items: artists.map(strip) });
+      if (url.pathname === "/v1/me/top/tracks") return send({ items: tracks.map(strip) });
+      return send({ error: "forbidden" }, 403);
+    }
     if (url.pathname === "/v1/me/top/artists") return send({ items: artists });
     if (url.pathname === "/v1/me/top/tracks") return send({ items: tracks });
-    if (url.pathname === "/v1/me/player/recently-played") return send({ items: [] });
     if (url.pathname === "/v1/artists") return send({ artists });
     return send({ error: "not_found" }, 404);
   });
@@ -100,7 +107,7 @@ test.before(async () => {
   spotify = await startFakeSpotify();
   const spotifyUrl = `http://127.0.0.1:${spotify.address().port}`;
   const port = await freePort();
-  base = `http://localhost:${port}`;
+  base = `http://127.0.0.1:${port}`;
   app = spawn(process.execPath, ["server/app.js"], {
     cwd: root,
     env: {
@@ -287,6 +294,27 @@ test("Apple Music consent survives a renewed token and a new session in the same
   assert.equal(dana.jar.has("ma_apple"), false);
   const after = await dana.request("/api/apple/analysis", { method: "POST", json: { musicUserToken: "music-token-2" } });
   assert.equal(after.data.ratingsEnabled, false);
+});
+
+test("analysis works without Spotify popularity, genres and batch artist lookup", async () => {
+  const user = browser();
+  await user.login("newapi");
+  const { status, data } = await user.request("/api/analysis");
+  assert.equal(status, 200);
+  assert.deepEqual([data.metrics.diversity, data.metrics.discovery, data.metrics.mainstream], [null, null, null], "unknown metrics are left out, not guessed");
+  assert.equal(data.score, null, "no total from the two metrics that are left");
+  assert.equal(data.metrics.label, "자료 부족");
+});
+
+test("login from localhost moves to the 127.0.0.1 address Spotify returns to", async () => {
+  const { port } = new URL(base);
+  const location = await new Promise((resolve, reject) => {
+    http.get({ host: "127.0.0.1", port, path: "/login", headers: { Host: `localhost:${port}` } }, (response) => {
+      response.resume();
+      resolve(response.headers.location);
+    }).on("error", reject);
+  });
+  assert.equal(location, `${base}/login`);
 });
 
 test("expiring Spotify tokens are refreshed", async () => {

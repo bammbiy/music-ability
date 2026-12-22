@@ -26,7 +26,7 @@ Node.js 24 이상이 필요합니다. 의존성 설치나 빌드 과정은 없�
 npm start
 ```
 
-브라우저에서 `http://localhost:3003`을 엽니다. Spotify 키가 없어도 `http://localhost:3003/dashboard.html?demo=1`에서 데모 화면을 볼 수 있습니다.
+브라우저에서 `http://127.0.0.1:3003`을 엽니다. Spotify 키가 없어도 `http://127.0.0.1:3003/dashboard.html?demo=1`에서 데모 화면을 볼 수 있습니다.
 
 | 명령 | 하는 일 |
 | --- | --- |
@@ -34,6 +34,7 @@ npm start
 | `npm run check` | 서버와 브라우저 코드 문법 검사 |
 | `npm test` | 단위 테스트와 전체 로그인 흐름 테스트 |
 | `npm run probe -- "Frank Ocean" "Blonde"` | 앨범 하나를 실제 API로 수집해 출처별 결과 출력(캐시 미사용) |
+| `npm run collect` | 기준 앨범 30장(`scripts/reference-albums.json`)이나 직접 만든 목록의 앨범·아티스트 자료를 캐시에 모으고 지역별 수집률 출력 |
 | `npm run learn-weights` | 점수 피드백으로 추천 가중치 출력(답변 50개 이상 필요) |
 | `npm run backup` | SQLite 데이터베이스를 `data/backups`에 복사 |
 
@@ -44,7 +45,7 @@ npm start
 ```dotenv
 SPOTIFY_CLIENT_ID=your_spotify_client_id
 SPOTIFY_CLIENT_SECRET=your_spotify_client_secret
-SPOTIFY_REDIRECT_URI=http://localhost:3003/callback
+SPOTIFY_REDIRECT_URI=http://127.0.0.1:3003/callback
 SESSION_SECRET=use_a_long_random_value
 PORT=3003
 APPLE_MUSICKIT_DEVELOPER_TOKEN=
@@ -54,10 +55,14 @@ ACCLAIM_CONTACT=
 ### Spotify
 
 1. [Spotify Developer Dashboard](https://developer.spotify.com/dashboard)에서 앱을 만듭니다.
-2. Redirect URI에 `http://localhost:3003/callback`을 등록합니다.
+2. Redirect URI에 `http://127.0.0.1:3003/callback`을 등록합니다.
 3. Client ID와 Secret을 `.env`에 넣고 서버를 다시 시작합니다.
 
 개발 모드 앱은 대시보드에 등록한 사용자만 로그인할 수 있습니다. 허용 인원과 정식 승인 조건은 Spotify 정책을 확인하세요.
+
+Spotify는 로컬 주소로 `localhost`를 받지 않아서 `127.0.0.1`을 써야 합니다. `localhost`로 열고 로그인하면 앱이 `127.0.0.1`로 옮겨 줍니다.
+
+Spotify는 2026년 2월부터 작은 앱에 인기도와 아티스트 묶음 조회를 주지 않습니다. 비어 있는 장르와 인지도는 MusicBrainz와 ListenBrainz에서 채웁니다. 처음 분석할 때는 자료를 모으는 데 몇 분 걸리고 화면은 자동으로 갱신됩니다.
 
 ### Apple Music
 
@@ -79,10 +84,10 @@ YouTube Data API는 YouTube Music 개인 청취 기록을 제공하지 않습니
 
 | 출처 | 가져오는 값 | 설정 |
 | --- | --- | --- |
-| MusicBrainz | 앨범 식별, 발매일, 커뮤니티 평점 | 기본, `ACCLAIM_CONTACT` 권장 |
+| MusicBrainz | 앨범 식별, 최초 발매일, 커뮤니티 평점, 아티스트 장르와 국가 | 기본, `ACCLAIM_CONTACT` 권장 |
 | Wikidata | 매체별 평론 점수, 수상과 후보, 위키백과 등재 언어 수 | 기본 |
 | 영어 위키백과 | 앨범 문서의 평가표(Music ratings) | 기본 (CC BY-SA) |
-| ListenBrainz | 청취자 수 | 기본 |
+| ListenBrainz | 앨범과 아티스트 청취자 수 | 기본 |
 | Discogs | 커뮤니티 평점, 소장 수 | `DISCOGS_TOKEN` |
 | Last.fm | 청취자 수, 재생 수 | `LASTFM_API_KEY` |
 
@@ -104,6 +109,7 @@ YouTube Data API는 YouTube Music 개인 청취 기록을 제공하지 않습니
 - 판매 인증(골드, 플래티넘)은 수상으로 세지 않습니다.
 - 신뢰도는 가중치 합 / (가중치 합 + 1.5)입니다. 전체 신뢰도가 60%보다 낮으면 평단 지표가 점수에서 차지하는 비중도 그만큼 줄어듭니다.
 - 평론 점수가 있는 앨범이 청취 비중의 30% 미만이거나 3장 미만이면 평단 지표는 빠지고 나머지 지표로 계산합니다.
+- 자료가 있는 지표의 가중치 합이 전체의 절반보다 작으면 총점을 내지 않습니다.
 - 캐시된 앨범이 쌓이면 매체마다 점수 주는 경향을 학습해 기준을 맞춥니다. 참여 사용자가 30명을 넘으면 상위 몇 %인지도 보여 줍니다.
 
 ### 앨범 매칭

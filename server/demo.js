@@ -19,6 +19,5 @@ export const demoDataset = {
     { name: "Pain", album: "to hell with it", releaseDate: "2021-10-15", popularity: 75, image: null, artists: [{ name: "PinkPantheress", genres: ["bedroom pop", "drum and bass", "uk pop"] }] },
     { name: "bad", album: "", releaseDate: "", popularity: 68, image: null, artists: [{ name: "wave to earth", genres: ["korean indie", "korean city pop"] }] },
     { name: "N95", album: "Mr. Morale & the Big Steppers", releaseDate: "2022-05-13", popularity: 82, image: null, artists: [{ name: "Kendrick Lamar", genres: ["hip hop", "rap"] }] }
-  ],
-  recentTracks: []
+  ]
 };

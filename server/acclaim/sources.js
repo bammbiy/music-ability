@@ -2,22 +2,25 @@
 // no scraping of sites whose terms forbid automated access.
 //
 // - MusicBrainz: album identity (release group MBID), release date, community rating.
+//   Also artist genres, used when the streaming service gives none.
 // - Wikidata: critic review scores (P444), awards (P166), nominations (P1411),
 //   number of Wikipedia language editions, keyed by the release group ID (P436).
 // - English Wikipedia: the article's professional ratings box (CC BY-SA).
-// - ListenBrainz: how many listeners played the album (open data, no key).
+// - ListenBrainz: how many listeners played the album or artist (open data, no key).
 // - Discogs (optional, DISCOGS_TOKEN): community rating, have/want counts.
 // - Last.fm (optional, LASTFM_API_KEY): listener and play counts.
 
 import { criticSourceFor, normalizeKey, parseReviewScore } from "./score.js";
-import { bestTitleMatch, pickArtist, searchTitle } from "./match.js";
+import { bestTitleMatch, exactArtists, pickArtist, searchTitle } from "./match.js";
 import { parseWikipediaRatings } from "./wikipedia.js";
 
 const FETCH_TIMEOUT_MS = 12000;
-const MAX_RETRIES = 2;
+const MAX_RETRIES = 4;
+const MAX_RETRY_WAIT_MS = 30_000;
 const ARTIST_CACHE_TTL_MS = 60 * 60 * 1000;
 const ARTIST_CACHE_MAX = 500;
 const MAX_BROWSE_PAGES = 3;
+const MAX_ARTIST_GENRES = 6;
 const hostQueues = new Map();
 
 // Minimum spacing between requests per host, from each API's published limits.
@@ -37,14 +40,15 @@ export class SourceError extends Error {
   }
 }
 
-export function createSources({ contact, discogsToken, lastfmKey } = {}) {
+// pace scales the waiting time between requests; tests with a mocked fetch use 0.
+export function createSources({ contact, discogsToken, lastfmKey, pace = 1 } = {}) {
   const userAgent = `MusicAbility/0.1 ( ${contact || "https://github.com/bammbiy/music-ability"} )`;
   // Artist ID and release-group list per artist, reused across that artist's albums.
   const artistCache = new Map();
 
   async function getJson(url, { headers = {}, source, method = "GET", body } = {}, attempt = 0) {
     const host = new URL(url).hostname;
-    await throttle(host);
+    await throttle(host, pace);
     let response;
     try {
       response = await fetch(url, {
@@ -60,8 +64,11 @@ export function createSources({ contact, discogsToken, lastfmKey } = {}) {
     // 503/429 mean "slow down" (MusicBrainz answers 503 when over its rate limit).
     if ((response.status === 503 || response.status === 429) && attempt < MAX_RETRIES) {
       const retryAfter = Number(response.headers.get("retry-after"));
-      const waitMs = Number.isFinite(retryAfter) && retryAfter > 0 ? Math.min(retryAfter, 30) * 1000 : 2000 * (attempt + 1);
-      await new Promise((resolve) => setTimeout(resolve, waitMs));
+      const waitMs = Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : 2000 * (attempt + 1);
+      // A long Retry-After means stop for now; the album is retried later.
+      if (waitMs > MAX_RETRY_WAIT_MS) throw new SourceError(source, `http ${response.status}`);
+      // Hold back every request to this host, not only this one.
+      pauseHost(host, waitMs * pace);
       return getJson(url, { headers, source, method, body }, attempt + 1);
     }
     if (!response.ok) throw new SourceError(source, `http ${response.status}`);
@@ -276,6 +283,59 @@ export function createSources({ contact, discogsToken, lastfmKey } = {}) {
     };
   }
 
+  async function artistByAlbum(candidates, artist, album) {
+    const query = `releasegroup:"${luceneEscape(searchTitle(album))}" AND artist:"${luceneEscape(artist)}"`;
+    const search = await getJson(
+      `https://musicbrainz.org/ws/2/release-group/?fmt=json&limit=5&query=${encodeURIComponent(query)}`,
+      { source: "musicbrainz" }
+    );
+    const credits = pickReleaseGroup(search?.["release-groups"] || [], artist, album)?.["artist-credit"] || [];
+    const ids = new Set(credits.map((part) => part.artist?.id));
+    return candidates.find((candidate) => ids.has(candidate.id)) || null;
+  }
+
+  // Genres and listener count for one artist. Spotify stopped returning
+  // popularity (and batch artist lookups) to small apps in February 2026 and
+  // Apple Music never had it, so these fill the gaps.
+  // `album` is one the user played; it tells apart artists sharing a name.
+  async function collectArtist({ key, artist, album }) {
+    const record = { key, artist, genres: [], listeners: null };
+    let id;
+    try {
+      const search = await getJson(
+        `https://musicbrainz.org/ws/2/artist/?fmt=json&limit=5&query=${encodeURIComponent(`artist:"${luceneEscape(artist)}" OR alias:"${luceneEscape(artist)}"`)}`,
+        { source: "musicbrainz" }
+      );
+      const namesakes = exactArtists(search?.artists || [], artist);
+      const found = (namesakes.length > 1 && album && await artistByAlbum(namesakes, artist, album))
+        || pickArtist(search?.artists || [], artist);
+      if (!found) return { status: "not_found", record };
+      id = found.id;
+      const detail = await getJson(`https://musicbrainz.org/ws/2/artist/${id}?fmt=json&inc=genres`, { source: "musicbrainz" });
+      record.mbid = id;
+      record.country = detail?.country || found.country || "";
+      record.genres = (detail?.genres || [])
+        .filter((genre) => genre.count > 0)
+        .sort((a, b) => b.count - a.count)
+        .slice(0, MAX_ARTIST_GENRES)
+        .map((genre) => genre.name);
+    } catch (error) {
+      return { status: "error", record, error: error.message };
+    }
+    try {
+      const data = await getJson("https://api.listenbrainz.org/1/popularity/artist", {
+        source: "listenbrainz",
+        method: "POST",
+        body: JSON.stringify({ artist_mbids: [id] })
+      });
+      const entry = Array.isArray(data) ? data.find((item) => item.artist_mbid === id) : null;
+      if (Number.isFinite(entry?.total_user_count)) record.listeners = entry.total_user_count;
+    } catch (error) {
+      return { status: "ok", partial: true, record, error: error.message };
+    }
+    return { status: "ok", record };
+  }
+
   // Collects everything available for one album. A failure in one optional
   // source does not throw away what the others returned.
   async function collect({ key, artist, album }) {
@@ -354,7 +414,7 @@ export function createSources({ contact, discogsToken, lastfmKey } = {}) {
     return { status: "not_found", record };
   }
 
-  return { collect, enabled: { discogs: Boolean(discogsToken), lastfm: Boolean(lastfmKey) } };
+  return { collect, collectArtist, enabled: { discogs: Boolean(discogsToken), lastfm: Boolean(lastfmKey) } };
 }
 
 function isCertification(label) {
@@ -382,8 +442,13 @@ function luceneEscape(value) {
   return String(value).replace(/([+\-!(){}[\]^"~*?:\\/]|&&|\|\|)/g, "\\$1");
 }
 
-function throttle(host) {
-  const interval = HOST_INTERVAL_MS[host] ?? 500;
+function pauseHost(host, ms) {
+  const previous = hostQueues.get(host) || Promise.resolve();
+  hostQueues.set(host, previous.then(() => new Promise((resolve) => setTimeout(resolve, ms))));
+}
+
+function throttle(host, pace) {
+  const interval = (HOST_INTERVAL_MS[host] ?? 500) * pace;
   const previous = hostQueues.get(host) || Promise.resolve();
   const next = previous.then(() => new Promise((resolve) => setTimeout(resolve, interval)));
   hostQueues.set(host, next.catch(() => {}));

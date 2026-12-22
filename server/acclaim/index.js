@@ -3,20 +3,26 @@
 
 import { readFileSync } from "node:fs";
 import { createSources } from "./sources.js";
-import { albumKey, learnSourceCalibration, summarizeAlbum } from "./score.js";
-import { getAlbumScores, getCommunityRatings, listAlbumRecords, saveAlbumScore } from "../store.js";
+import { albumKey, learnSourceCalibration, normalizeKey, summarizeAlbum } from "./score.js";
+import { getAlbumScores, getArtistProfiles, getCommunityRatings, listAlbumRecords, saveAlbumScore, saveArtistProfile } from "../store.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const TTL_MS = { ok: 30 * DAY_MS, partial: DAY_MS, not_found: 7 * DAY_MS, error: 60 * 60 * 1000 };
+// Without genres most of the score is missing, so a failed artist is retried sooner.
+const ARTIST_ERROR_TTL_MS = 10 * 60 * 1000;
 const MAX_QUEUE = 2000;
+// Requests are spaced per host in sources.js, so extra workers only fill the
+// time one album spends waiting on a different host.
+const WORKERS = 3;
 const CALIBRATION_TTL_MS = 30 * 60 * 1000;
 
 export function createAcclaimService({ enabled = true, contact, discogsToken, lastfmKey, sampleFile } = {}) {
   const sources = createSources({ contact, discogsToken, lastfmKey });
   const sampleRecords = loadSamples(sampleFile);
   const queue = [];
+  const artistQueue = [];
   const queued = new Set();
-  let running = false;
+  let workers = 0;
   let calibration = { value: {}, expiresAt: 0 };
 
   // excludeUserId: the viewer, whose own album ratings must not count toward
@@ -73,28 +79,59 @@ export function createAcclaimService({ enabled = true, contact, discogsToken, la
     return { summaries, settled, pending, notFound, failed, total: wanted.size, enabled };
   }
 
+  // Cached public profiles (genres, listeners) by normalized artist name.
+  // Unknown artists are queued; pending counts the ones still on their way.
+  function lookupArtists(items) {
+    const wanted = new Map();
+    for (const { artist, album } of items) {
+      const key = normalizeKey(artist);
+      if (key && !wanted.has(key)) wanted.set(key, { artist, album });
+    }
+    const profiles = new Map();
+    let pending = 0;
+    const cached = enabled ? getArtistProfiles([...wanted.keys()]) : new Map();
+    for (const [key, item] of wanted) {
+      const hit = cached.get(key);
+      if (hit?.status === "ok") {
+        profiles.set(key, hit.record);
+      } else if (!hit && enabled) {
+        if (enqueue({ kind: "artist", key, ...item })) pending += 1;
+      }
+    }
+    return { profiles, pending };
+  }
+
+  // Returns false only when the queue is full and the item was not taken.
   function enqueue(item) {
-    if (queued.has(item.key) || queue.length >= MAX_QUEUE) return;
-    queued.add(item.key);
-    queue.push(item);
-    if (!running) run();
+    const id = `${item.kind || "album"}:${item.key}`;
+    if (queued.has(id)) return true;
+    if (queue.length + artistQueue.length >= MAX_QUEUE) return false;
+    queued.add(id);
+    // Artists first: genres shape more of the score than any one album.
+    if (item.kind === "artist") artistQueue.push({ ...item, id });
+    else queue.push({ ...item, id });
+    if (workers < WORKERS) run();
+    return true;
   }
 
   async function run() {
-    running = true;
-    while (queue.length) {
-      const item = queue.shift();
+    workers += 1;
+    while (artistQueue.length || queue.length) {
+      const item = artistQueue.shift() || queue.shift();
       try {
-        const { status, partial, record, error } = await sources.collect(item);
-        saveAlbumScore({ ...item, status, record, ttlMs: partial ? TTL_MS.partial : TTL_MS[status] });
-        if (error) console.warn(`acclaim: ${item.artist} - ${item.album}: ${error}`);
+        const isArtist = item.kind === "artist";
+        const { status, partial, record, error } = isArtist ? await sources.collectArtist(item) : await sources.collect(item);
+        const entry = { ...item, status, record, ttlMs: partial ? TTL_MS.partial : TTL_MS[status] };
+        if (isArtist) saveArtistProfile({ ...entry, ttlMs: status === "error" ? ARTIST_ERROR_TTL_MS : entry.ttlMs });
+        else saveAlbumScore(entry);
+        if (error) console.warn(`acclaim: ${item.artist}${isArtist ? "" : ` - ${item.album}`}: ${error}`);
       } catch (error) {
         console.error("acclaim: collection failed", error);
       } finally {
-        queued.delete(item.key);
+        queued.delete(item.id);
       }
     }
-    running = false;
+    workers -= 1;
   }
 
   function currentCalibration() {
@@ -110,7 +147,8 @@ export function createAcclaimService({ enabled = true, contact, discogsToken, la
 
   return {
     lookup,
-    status: () => ({ enabled, queued: queue.length, running, sources: { musicbrainz: enabled, wikidata: enabled, ...sources.enabled } }),
+    lookupArtists,
+    status: () => ({ enabled, queued: queue.length + artistQueue.length, running: workers > 0, sources: { musicbrainz: enabled, wikidata: enabled, ...sources.enabled } }),
     calibration: currentCalibration
   };
 }
