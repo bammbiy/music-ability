@@ -26,7 +26,7 @@ Music Ability가 어떤 순서로 만들어졌고, 각 단계에서 무엇을 �
 | 4 | 학습한 가중치 반영 | 학습 도구는 준비됨. "점수 체감" 답변이 50개 이상 쌓이면 `npm run learn-weights` 결과를 검토해 반영 |
 | 5 | 실제 Apple Music 로그인 확인 | 브라우저 쿠키 방식은 가짜 서버로만 검증. Apple Developer 토큰 필요 |
 | 6 | 앱을 실제 기기와 실제 Spotify 로그인으로 확인 | Spotify 개발자 화면에 `http://127.0.0.1:43117/callback` 등록, Client ID를 앱에 입력(또는 `apps/config.json`에 넣고 빌드) |
-| 7 | 앱 정식 배포 | 서명 없는 시험용만 있음. Android 서명 키, Apple Developer Program, Windows 인증서, 개인정보 처리방침이 필요(docs/APPS.md). 돈이 드는 일이라 사용자 결정 필요 |
+| 7 | 앱 정식 배포 | 서명 없는 시험용만 있음. Android 서명 키, Apple Developer Program, Windows 인증서, 개인정보 처리방침이 필요(docs/APPS.md). 돈이 드는 일이라 사용자 결정 필요. 시험용 파일을 GitHub Releases에 공개하는 것은 사용자가 나중에 하기로 함(2026-12-22) |
 | 8 | 앱에서 Apple Music 연결 | Android, iOS용 MusicKit을 따로 붙여야 함. 5번이 먼저 |
 | 9 | 독창성 강화 후보 | 아티스트 국가로 만드는 청취 지도(국가 자료는 이미 수집). 사용자 결정 필요 |
 
