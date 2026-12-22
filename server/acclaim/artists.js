@@ -61,6 +61,18 @@ export function fillFromProfiles(dataset, profiles, summaries = new Map()) {
   };
 }
 
+// Artists without genres in the shorter and longer listening periods. Takes
+// turns between the periods so the lookup limit does not starve one of them.
+export function artistsForTrend(dataset, known) {
+  const [a = [], b = []] = Object.values(dataset.periods || {}).filter(Boolean);
+  const tracks = [];
+  for (let i = 0; i < Math.max(a.length, b.length); i += 1) tracks.push(...[a[i], b[i]].filter(Boolean));
+  const skip = new Set(known.map((item) => item.artist));
+  return artistsToFill({
+    tracks: tracks.map((track) => ({ ...track, artists: (track.artists || []).filter((artist) => !artist.genres?.length && !skip.has(artist.name)) }))
+  });
+}
+
 // Artists worth looking up: those the service left without genres or
 // popularity, each with one album to tell namesakes apart.
 export function artistsToFill(dataset) {

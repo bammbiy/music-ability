@@ -1,11 +1,23 @@
 // Example dataset for demo mode. Album acclaim values for these albums live in
 // acclaim/sample-albums.json and are clearly marked as sample data in the UI.
 
+const kpop = [{ name: "NewJeans", genres: ["k-pop", "k-pop girl group"] }];
+const jpop = [{ name: "Fujii Kaze", genres: ["j-pop", "japanese r&b"] }];
+const bedroom = [{ name: "PinkPantheress", genres: ["bedroom pop", "drum and bass", "uk pop"] }];
+const koreanIndie = [{ name: "wave to earth", genres: ["korean indie", "korean city pop"] }];
+const hiphop = [{ name: "Kendrick Lamar", genres: ["hip hop", "rap"] }];
+const period = (...artistLists) => artistLists.map((artists) => ({ artists }));
+
 export const demoDataset = {
   source: "demo",
   provider: "demo",
   // Fixed so the new-release metric has something to show in the example.
   generatedAt: "2023-03-01T00:00:00.000Z",
+  // Only used for the taste trend; most played first.
+  periods: {
+    long: period(hiphop, kpop, hiphop, bedroom, koreanIndie, jpop),
+    short: period(jpop, kpop, koreanIndie, jpop, bedroom, kpop, hiphop)
+  },
   artists: [
     { id: "newjeans", name: "NewJeans", genres: ["k-pop", "k-pop girl group"], popularity: 86 },
     { id: "fujii", name: "Fujii Kaze", genres: ["j-pop", "japanese r&b"], popularity: 74 },

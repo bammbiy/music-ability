@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { fillFromProfiles, artistsToFill } from "../server/acclaim/artists.js";
-import { acclaimMetrics, buildAnalysis, newReleaseScore, percentileOf } from "../server/analysis.js";
+import { artistsForTrend, artistsToFill, fillFromProfiles } from "../server/acclaim/artists.js";
+import { acclaimMetrics, buildAnalysis, buildTrend, newReleaseScore, percentileOf } from "../server/analysis.js";
 import { albumKey, summarizeAlbum } from "../server/acclaim/score.js";
 
 const genres = ["indie rock"];
@@ -162,4 +162,33 @@ test("open profiles fill only what the service left out", () => {
   assert.deepEqual(genresOf(new Map([["blank::a", { genres: ["jazz"] }]])), ["jazz"]);
   assert.deepEqual(genresOf(new Map()), ["korean"]);
   assert.deepEqual(dataset.tracks[0].artists[1].genres, [], "the original dataset is untouched");
+});
+
+const played = (...names) => names.map((genre) => ({ artists: [{ name: genre || "unknown", genres: genre ? [genre] : [] }] }));
+
+test("taste trend compares channel shares between periods", () => {
+  const trend = buildTrend([
+    { key: "long", tracks: played("house", "house", "house", "jazz", "jazz") },
+    { key: "medium", tracks: played("house", "jazz", "house", "jazz", "house") },
+    { key: "short", tracks: played("jazz", "jazz", "jazz", "jazz", "house") }
+  ]);
+  assert.equal(trend.status, "ready");
+  assert.deepEqual(trend.channels.map((channel) => [channel.name, channel.values]), [["Jazz / Blues", [20, 40, 93]], ["Electronic", [80, 60, 7]]]);
+  assert.deepEqual(trend.rising, { name: "Jazz / Blues", change: 73 });
+  assert.deepEqual(trend.falling, { name: "Electronic", change: -73 });
+});
+
+test("taste trend leaves out periods with thin data", () => {
+  const good = played("house", "house", "jazz", "jazz", "house");
+  const trend = buildTrend([{ key: "long", tracks: null }, { key: "medium", tracks: good }, { key: "short", tracks: good }]);
+  assert.deepEqual(trend.channels[0].values.map((value) => value === null), [true, false, false]);
+  assert.deepEqual([trend.rising, trend.falling], [null, null], "no change is not described as a change");
+  const unknown = played("house", "", "", "", "jazz");
+  assert.equal(buildTrend([{ key: "long", tracks: unknown }, { key: "short", tracks: good }]).status, "insufficient");
+});
+
+test("trend lookups skip known artists and take turns between periods", () => {
+  const by = (name, genres = []) => ({ album: "", artists: [{ name, genres }] });
+  const wanted = artistsForTrend({ periods: { long: [by("A"), by("B")], short: [by("C"), by("D", ["jazz"]), by("E")] } }, [{ artist: "B" }]);
+  assert.deepEqual(wanted.map((item) => item.artist), ["A", "C", "E"]);
 });

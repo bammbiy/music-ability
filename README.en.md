@@ -13,6 +13,7 @@ It is not a public service yet and is still under development. Deployment materi
 - Spotify login (OAuth) and Apple Music login (MusicKit on the Web)
 - Demo mode that works without logging in
 - Genre shares and sub-genres, plus top artists and tracks
+- Taste trend chart comparing genre shares over the last year, 6 months and 4 weeks (Spotify only, not part of the score)
 - Seven Music Ability metrics: genre diversity, listening depth, discovery, taste expansion, new release sensitivity, critical sense, hidden gem discovery
 - Per-album critic scores, awards, listener ratings, and evidence confidence
 - Album ratings (out of 10) from users who agreed to participate

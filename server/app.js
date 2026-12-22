@@ -6,8 +6,8 @@ import { extname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { checkDatabase, closeDatabase, deleteAlbumRating, deleteUserData, getAlbumCacheStats, getLatestScores, getUserRatings, hasConsent, saveAlbumRating, saveAnalysisSnapshot, saveConsent, saveFeedback } from "./store.js";
 import { albumKey } from "./acclaim/score.js";
-import { buildAnalysis } from "./analysis.js";
-import { artistsToFill, fillFromProfiles } from "./acclaim/artists.js";
+import { buildAnalysis, buildTrend } from "./analysis.js";
+import { artistsForTrend, artistsToFill, fillFromProfiles } from "./acclaim/artists.js";
 import { createAcclaimService } from "./acclaim/index.js";
 import { demoDataset } from "./demo.js";
 
@@ -330,33 +330,44 @@ async function handleAnalysis(req, res, url) {
     throw new HttpError(401, "spotify_reauth_required");
   }
 
-  const [topArtists, topTracks] = await Promise.all([
-    spotifyGet(session, `${SPOTIFY_API_URL}/v1/me/top/artists?limit=50&time_range=medium_term`),
-    spotifyGet(session, `${SPOTIFY_API_URL}/v1/me/top/tracks?limit=50&time_range=medium_term`)
+  const top = (type, range) => spotifyGet(session, `${SPOTIFY_API_URL}/v1/me/top/${type}?limit=50&time_range=${range}`);
+  // The other periods only feed the taste trend, so they may fail.
+  const optional = (type, range) => top(type, range).catch(() => null);
+  const [topArtists, topTracks, longArtists, longTracks, shortArtists, shortTracks] = await Promise.all([
+    top("artists", "medium_term"),
+    top("tracks", "medium_term"),
+    optional("artists", "long_term"),
+    optional("tracks", "long_term"),
+    optional("artists", "short_term"),
+    optional("tracks", "short_term")
   ]);
 
   const artistById = new Map();
-  for (const artist of topArtists.items || []) {
-    artistById.set(artist.id, normalizeArtist(artist));
-  }
-
-  for (const track of topTracks.items || []) {
-    for (const artist of track.artists || []) {
-      if (!artistById.has(artist.id)) {
-        artistById.set(artist.id, normalizeArtist(artist));
-      }
+  const addArtists = (artists) => {
+    for (const artist of artists || []) {
+      if (!artistById.has(artist.id)) artistById.set(artist.id, normalizeArtist(artist));
     }
-  }
+  };
+  const trackArtists = (tracks) => (tracks?.items || []).flatMap((track) => track.artists || []);
+  addArtists(topArtists.items);
+  // Full artist objects first: the ones inside tracks carry no genres.
+  const otherArtists = new Map([...(longArtists?.items || []), ...(shortArtists?.items || [])].map((artist) => [artist.id, artist]));
+  addArtists(trackArtists(topTracks).map((artist) => otherArtists.get(artist.id) || artist));
+  // Only artists of the main period count toward the score.
+  const mainIds = [...artistById.keys()];
+  addArtists([...trackArtists(longTracks), ...trackArtists(shortTracks)].map((artist) => otherArtists.get(artist.id) || artist));
 
   const missingArtists = [...artistById.values()].filter((artist) => artist.genres.length === 0);
   await hydrateArtistGenres(session, artistById, missingArtists);
 
+  const normalizeTracks = (tracks) => tracks && (tracks.items || []).map((track) => normalizeTrack(track, artistById));
   const dataset = {
     source: "spotify",
     provider: "spotify",
     generatedAt: new Date().toISOString(),
-    artists: [...artistById.values()],
-    tracks: (topTracks.items || []).map((track) => normalizeTrack(track, artistById))
+    artists: mainIds.map((id) => artistById.get(id)),
+    tracks: normalizeTracks(topTracks),
+    periods: { long: normalizeTracks(longTracks), short: normalizeTracks(shortTracks) }
   };
 
   rememberDataset(session, dataset);
@@ -365,7 +376,8 @@ async function handleAnalysis(req, res, url) {
 
 function analyze(dataset, { sample = false, userId = "" } = {}) {
   const albums = (dataset.tracks || []).map((track) => ({ artist: track.artists?.[0]?.name, album: track.album }));
-  const artists = sample ? { profiles: new Map(), pending: 0 } : acclaim.lookupArtists(artistsToFill(dataset));
+  const wanted = artistsToFill(dataset);
+  const artists = sample ? { profiles: new Map(), pending: 0 } : acclaim.lookupArtists(wanted);
   const acclaimData = acclaim.lookup(albums, { sample, excludeUserId: userId });
   const filled = fillFromProfiles(dataset, artists.profiles, acclaimData.summaries);
   const analysis = buildAnalysis(filled.dataset, {
@@ -373,7 +385,28 @@ function analyze(dataset, { sample = false, userId = "" } = {}) {
     population: sample ? [] : populationScores()
   });
   analysis.enrichment = { pending: artists.pending, genres: filled.genresFilled, popularity: filled.popularityFilled };
+  analysis.trend = trendFor(dataset, { sample, wanted, profiles: artists.profiles, pending: artists.pending, summaries: acclaimData.summaries });
   return analysis;
+}
+
+// Artists of the other periods are queued after the ones the score needs, and
+// the score never waits for them.
+function trendFor(dataset, { sample, wanted, profiles, pending, summaries }) {
+  // Apple Music only gives recently played songs, without periods.
+  if (!dataset.periods) return { status: "unsupported", periods: [], channels: [], pending: 0 };
+  const extra = sample ? { profiles: new Map(), pending: 0 } : acclaim.lookupArtists(artistsForTrend(dataset, wanted));
+  const known = new Map([...profiles, ...extra.profiles]);
+  const { long, short } = dataset.periods;
+  const parts = [["long", long], ["medium", dataset.tracks], ["short", short]];
+  // Filled together so an artist gets the same genres in every period.
+  const { tracks } = fillFromProfiles({ tracks: parts.flatMap(([, list]) => list || []) }, known, summaries).dataset;
+  let offset = 0;
+  const periods = parts.map(([key, list]) => {
+    const start = offset;
+    offset += list?.length || 0;
+    return { key, tracks: tracks.slice(start, offset) };
+  });
+  return { ...buildTrend(periods), pending: pending + extra.pending };
 }
 
 function analyzeForSession(session, dataset) {

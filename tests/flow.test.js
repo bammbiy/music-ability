@@ -80,6 +80,13 @@ function startFakeSpotify() {
       if (url.pathname === "/v1/me/top/tracks") return send({ items: tracks.map(strip) });
       return send({ error: "forbidden" }, 403);
     }
+    // "noperiods" gets errors for everything but the main six months.
+    const range = url.searchParams.get("time_range");
+    if (user === "noperiods" && range && range !== "medium_term") return send({ error: "server" }, 500);
+    if (user === "trendy" && url.pathname === "/v1/me/top/tracks") {
+      const order = { long_term: [0, 0, 0, 0, 1], medium_term: [0, 1, 0, 1, 2], short_term: [1, 1, 1, 1, 0] }[range];
+      return send({ items: order.map((artist, index) => track(`${range}${index}`, `Song ${index}`, artists[artist], `Album ${range}`, "2020-01-01", 60)) });
+    }
     if (url.pathname === "/v1/me/top/artists") return send({ items: artists });
     if (url.pathname === "/v1/me/top/tracks") return send({ items: tracks });
     if (url.pathname === "/v1/artists") return send({ artists });
@@ -270,6 +277,7 @@ test("Apple Music consent survives a renewed token and a new session in the same
   const first = await dana.request("/api/apple/analysis", { method: "POST", json: { musicUserToken: "music-token-1" } });
   assert.equal(first.status, 200);
   assert.equal(first.data.source, "apple");
+  assert.equal(first.data.trend.status, "unsupported");
   assert.equal(first.data.ratingsEnabled, false);
   assert.ok(dana.jar.has("ma_apple"), "the browser gets a long-lived Apple id");
   assert.equal((await dana.request("/api/consent", { method: "POST" })).status, 200);
@@ -304,6 +312,23 @@ test("analysis works without Spotify popularity, genres and batch artist lookup"
   assert.deepEqual([data.metrics.diversity, data.metrics.discovery, data.metrics.mainstream], [null, null, null], "unknown metrics are left out, not guessed");
   assert.equal(data.score, null, "no total from the two metrics that are left");
   assert.equal(data.metrics.label, "자료 부족");
+});
+
+test("taste trend compares the three Spotify periods without touching the score", async () => {
+  const user = browser();
+  await user.login("trendy");
+  const { data } = await user.request("/api/analysis");
+  assert.equal(data.trend.status, "ready");
+  assert.deepEqual(data.trend.periods.map((period) => [period.key, period.enough]), [["long", true], ["medium", true], ["short", true]]);
+  assert.equal(data.trend.rising.name, "K-pop / Korean");
+  assert.deepEqual([...new Set(data.listenedAlbums.map((album) => album.album))], ["Album medium_term"], "other periods stay out of the analysis");
+
+  const partial = browser();
+  await partial.login("noperiods");
+  const result = await partial.request("/api/analysis");
+  assert.equal(result.status, 200, "a failed period does not break the analysis");
+  assert.ok(result.data.score > 0);
+  assert.equal(result.data.trend.status, "insufficient");
 });
 
 test("login from localhost moves to the 127.0.0.1 address Spotify returns to", async () => {

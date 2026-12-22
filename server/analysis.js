@@ -38,46 +38,25 @@ const TAG_TARGET = 20;
 const SPECIFIC_SUB_TARGET = 8;
 const ALBUM_TARGET = 20;
 const POPULARITY_MIN_COVERAGE = 0.5;
+// A period needs this many tracks, and genres for half of them, to be compared.
+const TREND_MIN_TRACKS = 5;
+const TREND_MIN_COVERAGE = 0.5;
+const TREND_CHANNELS = 5;
+// Smaller differences than this (percentage points) are described as steady.
+const TREND_MIN_SHIFT = 5;
 
 export function buildAnalysis(dataset, { acclaim = null, population = [] } = {}) {
-  const genreWeights = new Map();
-  const bucketWeights = new Map();
-  const artistWeights = new Map();
   const tracks = dataset.tracks || [];
   const artists = dataset.artists || [];
-  // Sub-genre key is "channel\u0000sub"; tags per sub are kept for the tooltip.
-  const subWeights = new Map();
-  const subTags = new Map();
-  const addGenre = (genre, weight) => {
-    const kind = classifyGenre(genre);
-    if (!kind) return;
-    const subKey = `${kind.channel}\u0000${kind.sub}`;
-    genreWeights.set(genre, (genreWeights.get(genre) || 0) + weight);
-    bucketWeights.set(kind.channel, (bucketWeights.get(kind.channel) || 0) + weight);
-    subWeights.set(subKey, (subWeights.get(subKey) || 0) + weight);
-    if (!subTags.has(subKey)) subTags.set(subKey, new Map());
-    subTags.get(subKey).set(genre, (subTags.get(subKey).get(genre) || 0) + weight);
-  };
-
-  // One track carries the same weight however many artists or tags it has.
-  const addGenres = (artistList, weight) => {
-    const tagged = artistList.map((artist) => (artist.genres || []).filter((genre) => classifyGenre(genre))).filter((list) => list.length);
-    for (const list of tagged) {
-      for (const genre of list) addGenre(genre, weight / tagged.length / list.length);
-    }
-  };
-
+  const artistWeights = new Map();
   tracks.forEach((track, index) => {
-    const weight = tracks.length - index;
     for (const artist of track.artists || []) {
-      artistWeights.set(artist.name, (artistWeights.get(artist.name) || 0) + weight);
+      artistWeights.set(artist.name, (artistWeights.get(artist.name) || 0) + tracks.length - index);
     }
-    addGenres(track.artists || [], weight);
   });
-
-  if (genreWeights.size === 0) {
-    for (const artist of artists) addGenres([artist], 1);
-  }
+  let tally = tallyGenres(tracks.map((track) => track.artists || []));
+  if (!tally.genreWeights.size) tally = tallyGenres(artists.map((artist) => [artist]), { ranked: false });
+  const { genreWeights, bucketWeights, subWeights, subTags } = tally;
 
   const genres = rankMap(genreWeights);
   const buckets = rankMap(bucketWeights);
@@ -132,8 +111,75 @@ export function buildAnalysis(dataset, { acclaim = null, population = [] } = {})
       image: track.image,
       popularity: track.popularity
     })),
-    summary: buildSummary(score, buckets, genres, concentration, acclaimResult),
-    criticMatches: buildCriticMatches(genres, buckets)
+    summary: buildSummary(score, buckets, genres, concentration, acclaimResult)
+  };
+}
+
+// Adds up genres over artist lists ordered from most to least played.
+function tallyGenres(artistLists, { ranked = true } = {}) {
+  const genreWeights = new Map();
+  const bucketWeights = new Map();
+  // Sub-genre key is "channel\u0000sub"; tags per sub are kept for the tooltip.
+  const subWeights = new Map();
+  const subTags = new Map();
+  let covered = 0;
+  const addGenre = (genre, weight) => {
+    const { channel, sub } = classifyGenre(genre);
+    const subKey = `${channel}\u0000${sub}`;
+    genreWeights.set(genre, (genreWeights.get(genre) || 0) + weight);
+    bucketWeights.set(channel, (bucketWeights.get(channel) || 0) + weight);
+    subWeights.set(subKey, (subWeights.get(subKey) || 0) + weight);
+    if (!subTags.has(subKey)) subTags.set(subKey, new Map());
+    subTags.get(subKey).set(genre, (subTags.get(subKey).get(genre) || 0) + weight);
+  };
+  artistLists.forEach((artistList, index) => {
+    // One track carries the same weight however many artists or tags it has.
+    const weight = ranked ? artistLists.length - index : 1;
+    const tagged = artistList.map((artist) => (artist.genres || []).filter((genre) => classifyGenre(genre))).filter((list) => list.length);
+    if (tagged.length) covered += 1;
+    for (const list of tagged) {
+      for (const genre of list) addGenre(genre, weight / tagged.length / list.length);
+    }
+  });
+  return { genreWeights, bucketWeights, subWeights, subTags, covered };
+}
+
+// Channel shares per listening period, oldest first. Periods without enough
+// tracks or genres get null values instead of a guess. Not part of the score.
+export function buildTrend(periods) {
+  const measured = periods.map(({ key, tracks }) => {
+    const list = tracks || [];
+    const { bucketWeights, covered } = tallyGenres(list.map((track) => track.artists || []));
+    const enough = list.length >= TREND_MIN_TRACKS && covered >= list.length * TREND_MIN_COVERAGE;
+    const total = [...bucketWeights.values()].reduce((sum, value) => sum + value, 0);
+    return { key, tracks: list.length, covered, shares: enough ? new Map([...bucketWeights].map(([name, value]) => [name, (value / total) * 100])) : null };
+  });
+  const usable = measured.filter((period) => period.shares);
+  const base = { periods: measured.map(({ key, tracks, covered, shares }) => ({ key, tracks, covered, enough: Boolean(shares) })) };
+  if (usable.length < 2) return { ...base, status: "insufficient", channels: [], rising: null, falling: null };
+
+  const names = [...new Set(usable.flatMap((period) => [...period.shares.keys()]))];
+  const first = usable[0].shares;
+  const last = usable.at(-1).shares;
+  const peak = (name) => Math.max(...usable.map((period) => period.shares.get(name) || 0));
+  const channels = names
+    .sort((a, b) => peak(b) - peak(a))
+    .slice(0, TREND_CHANNELS)
+    .map((name) => ({
+      name,
+      values: measured.map(({ shares }) => (shares ? Math.round(shares.get(name) || 0) : null)),
+      change: Math.round(last.get(name) || 0) - Math.round(first.get(name) || 0)
+    }))
+    // Same order as the line ends in the chart.
+    .sort((a, b) => Math.round(last.get(b.name) || 0) - Math.round(last.get(a.name) || 0));
+  const byChange = [...channels].sort((a, b) => b.change - a.change);
+  const pick = (channel) => (Math.abs(channel.change) >= TREND_MIN_SHIFT ? { name: channel.name, change: channel.change } : null);
+  return {
+    ...base,
+    status: "ready",
+    channels,
+    rising: byChange[0].change > 0 ? pick(byChange[0]) : null,
+    falling: byChange.at(-1).change < 0 ? pick(byChange.at(-1)) : null
   };
 }
 
@@ -234,24 +280,6 @@ function buildSummary(score, buckets, genres, concentration, acclaimResult) {
     ? "점수를 매길 만큼 자료가 모이지 않아서 총점은 아직 비워 뒀어요."
     : `점수 ${score}점은 음악 실력의 순위가 아니라 장르 다양성, 감상 깊이, 새 음악을 찾는 성향, 평단이 주목한 음악을 듣는 정도를 합친 값이에요.`;
   return `${genreText} ${stance}${critic} ${scoreText}`;
-}
-
-function buildCriticMatches(genres, buckets) {
-  const taste = new Set([...genres.slice(0, 6).map((item) => item.name.toLowerCase()), ...buckets.slice(0, 3).map((item) => item.name.toLowerCase())]);
-  const critics = [
-    { name: "Indie Curator", focus: ["indie", "alternative", "bedroom pop", "rock"], note: "인디/얼터너티브 확장 추천에 강함" },
-    { name: "K-pop Analyst", focus: ["k-pop", "korean", "pop", "r&b"], note: "아이돌 팝과 한국 R&B 흐름을 잘 잡음" },
-    { name: "Club DJ", focus: ["electronic", "house", "techno", "edm"], note: "전자음악과 댄스 플로어 계열 발견에 적합" },
-    { name: "Deep Listener", focus: ["ambient", "jazz", "classical", "experimental"], note: "앨범 단위 감상과 사운드 질감 분석에 적합" }
-  ];
-
-  return critics
-    .map((critic) => {
-      const overlap = critic.focus.filter((keyword) => [...taste].some((item) => item.includes(keyword)));
-      return { ...critic, overlap: overlap.length, match: Math.min(100, overlap.length * 28) };
-    })
-    .sort((a, b) => b.match - a.match)
-    .slice(0, 3);
 }
 
 function rankMap(map) {

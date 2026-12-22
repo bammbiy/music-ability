@@ -88,11 +88,11 @@ function render(data, { initial }) {
   renderAcclaim(data.acclaim, data.source === "demo");
   renderRatings(data.listenedAlbums || [], data.source === "demo");
 
-  const settling = enriching || ["collecting", "updating"].includes(data.acclaim?.status);
+  const settling = enriching || data.trend?.pending > 0 || ["collecting", "updating"].includes(data.acclaim?.status);
   if (settling && !demo && pollCount < POLL_LIMIT) setTimeout(pollAnalysis, POLL_INTERVAL_MS);
   renderTags(data.buckets || [], data.genres || [], enriching);
   renderTracks(data.topTracks || []);
-  renderCritics(data.criticMatches || []);
+  renderTrend(data.trend, data.buckets || [], data.source === "demo");
 }
 
 function drawVuScale() {
@@ -383,21 +383,111 @@ function renderTracks(tracks) {
     : "<li class=\"empty\">아직 자주 들은 트랙이 없어요.</li>";
 }
 
-function renderCritics(critics) {
-  document.querySelector("#critics").innerHTML = critics
-    .map((critic) => {
-      const match = clampPercent(critic.match);
-      return `
-        <li>
-          <span class="match-level" role="img" aria-label="일치도 ${match}%"><span style="--v: ${match}"></span></span>
-          <div>
-            <strong>${escapeHtml(critic.name)} <small>일치도 ${match}%</small></strong>
-            <small>${escapeHtml(critic.note)}</small>
-          </div>
-        </li>
-      `;
-    })
+const PERIOD_LABEL = { long: "1년", medium: "6개월", short: "4주" };
+const TREND_SIZE = { width: 440, height: 220, left: 40, right: 18, top: 16, bottom: 30 };
+
+function renderTrend(trend, buckets, isSample) {
+  const key = JSON.stringify([trend, buckets.map((bucket) => bucket.name)]);
+  if (key === state.trendKey) return;
+  state.trendKey = key;
+  const note = document.querySelector("#trend-note");
+  const target = document.querySelector("#trend");
+  const pending = Number(trend?.pending) || 0;
+  if (trend?.status !== "ready") {
+    note.textContent = trend?.status === "unsupported"
+      ? "Apple Music은 최근 들은 곡만 알려 줘서 기간을 나눠 비교할 수 없어요. Spotify로 로그인하면 볼 수 있어요."
+      : pending
+        ? `기간별로 비교할 장르 정보를 모으고 있어요. 남은 아티스트는 ${pending}명이에요.`
+        : "비교할 만큼 기간별 기록이나 장르 정보가 모이지 않았어요. 음악을 더 들은 뒤 다시 확인해 주세요.";
+    target.innerHTML = "";
+    return;
+  }
+
+  const shown = trend.periods.map((period, index) => ({ ...period, index })).filter((period) => period.enough);
+  const label = (period) => PERIOD_LABEL[period.key] || "";
+  note.textContent = [
+    isSample ? "예시 데이터예요." : "",
+    trendSentence(trend, label(shown[0]), label(shown.at(-1))),
+    pending ? `아티스트 ${pending}명의 장르를 아직 찾고 있어서 그래프가 바뀔 수 있어요.` : ""
+  ].filter(Boolean).join(" ");
+
+  // A channel keeps the color it has on the mixer above.
+  const colors = new Map(buckets.slice(0, capColors.length).map((bucket, index) => [bucket.name, capColors[index]]));
+  const free = capColors.filter((color) => ![...colors.values()].includes(color));
+  const channels = trend.channels.map((channel) => ({ ...channel, color: colors.get(channel.name) || free.shift() || "grey" }));
+
+  const { width, height, left, right, top, bottom } = TREND_SIZE;
+  const peak = Math.max(...channels.flatMap((channel) => shown.map((period) => clampPercent(channel.values[period.index]))));
+  const step = peak > 60 ? 25 : peak > 30 ? 20 : 10;
+  const limit = Math.max(step, Math.ceil(peak / step) * step);
+  const x = (position) => left + 10 + (position * (width - left - right - 10)) / (shown.length - 1);
+  const y = (value) => height - bottom - (value * (height - top - bottom)) / limit;
+  const grid = Array.from({ length: limit / step + 1 }, (_, index) => index * step)
+    .map((value) => `<line class="trend-grid" x1="${left}" x2="${width - right + 8}" y1="${y(value)}" y2="${y(value)}"/><text class="trend-tick" x="${left - 8}" y="${y(value) + 4}" text-anchor="end">${value}%</text>`)
     .join("");
+  const axis = shown
+    .map((period, position) => `<text class="trend-tick" x="${x(position)}" y="${height - 8}" text-anchor="${position === shown.length - 1 ? "end" : "middle"}"${position === shown.length - 1 ? ` dx="12"` : ""}>${label(period)}</text>`)
+    .join("");
+  const lines = channels
+    .map((channel, row) => {
+      const points = shown.map((period, position) => [x(position), y(clampPercent(channel.values[period.index]))]);
+      return `<g class="trend-line" data-row="${row}" style="--cap: var(--cap-${channel.color})"><polyline points="${points.map((point) => point.join(",")).join(" ")}"/>${points.map(([cx, cy]) => `<circle cx="${cx}" cy="${cy}" r="5"/>`).join("")}</g>`;
+    })
+    // Biggest current channel is drawn last, on top.
+    .reverse()
+    .join("");
+  const signed = (value) => (value > 0 ? `+${value}` : String(value));
+
+  target.innerHTML = `
+    <svg class="trend-chart" viewBox="0 0 ${width} ${height}" aria-hidden="true"><line class="trend-cursor" y1="${top}" y2="${height - bottom}" visibility="hidden"/>${grid}${axis}${lines}</svg>
+    <table class="trend-table">
+      <thead><tr><th scope="col">장르</th>${shown.map((period) => `<th scope="col">${label(period)}</th>`).join("")}<th scope="col">변화</th></tr></thead>
+      <tbody>${channels.map((channel, row) => `
+        <tr data-row="${row}">
+          <th scope="row"><span class="trend-key" style="--cap: var(--cap-${channel.color})"></span>${escapeHtml(channel.name)}</th>
+          ${shown.map((period) => `<td>${clampPercent(channel.values[period.index])}%</td>`).join("")}
+          <td>${signed(Math.round(Number(channel.change) || 0))}%p</td>
+        </tr>`).join("")}
+      </tbody>
+    </table>
+    <p class="trend-foot">비중이 큰 장르 ${channels.length}개만 보여 줘요. 기간은 서로 겹쳐서 1년 안에는 최근 4주도 들어 있어요. 이 그래프는 점수에 들어가지 않아요.</p>
+  `;
+  bindTrend(target, shown.map((_, position) => x(position)));
+}
+
+function trendSentence(trend, from, to) {
+  const { rising, falling } = trend;
+  const amount = (item) => Math.abs(Math.round(Number(item.change) || 0));
+  if (!rising && !falling) return `지난 ${from}과 최근 ${to}의 장르 비중이 비슷해요.`;
+  const parts = [
+    rising ? `${rising.name} 비중이 ${amount(rising)}%p 늘었` : "",
+    falling ? `${falling.name} 비중이 ${amount(falling)}%p 줄었` : ""
+  ].filter(Boolean);
+  return `지난 ${from}과 비교하면 최근 ${to}에는 ${parts.join("고, ")}어요.`;
+}
+
+// Pointing at the chart marks that period's column in the table; pointing at a
+// line or a table row brings that channel forward.
+function bindTrend(target, positions) {
+  const svg = target.querySelector("svg");
+  const cursor = target.querySelector(".trend-cursor");
+  const mark = (row, column) => {
+    target.querySelectorAll("[data-row]").forEach((element) => {
+      element.classList.toggle("is-dim", element.closest("svg") !== null && row !== null && element.dataset.row !== row);
+      element.classList.toggle("is-on", row !== null && element.dataset.row === row);
+    });
+    target.querySelectorAll("tr").forEach((line) => [...line.cells].forEach((cell, index) => cell.classList.toggle("is-on", column !== null && index === column + 1)));
+    cursor.setAttribute("visibility", column === null ? "hidden" : "visible");
+    if (column !== null) ["x1", "x2"].forEach((name) => cursor.setAttribute(name, positions[column]));
+  };
+  svg.addEventListener("pointermove", (event) => {
+    const box = svg.getBoundingClientRect();
+    const at = ((event.clientX - box.left) / box.width) * TREND_SIZE.width;
+    const column = positions.reduce((best, position, index) => (Math.abs(position - at) < Math.abs(positions[best] - at) ? index : best), 0);
+    mark(event.target.closest("[data-row]")?.dataset.row ?? null, column);
+  });
+  target.querySelector("tbody").addEventListener("pointerover", (event) => mark(event.target.closest("[data-row]")?.dataset.row ?? null, null));
+  for (const element of [svg, target.querySelector("tbody")]) element.addEventListener("pointerleave", () => mark(null, null));
 }
 
 function bindFeedback() {
