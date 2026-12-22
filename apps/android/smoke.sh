@@ -5,6 +5,9 @@ cd "$(dirname "$0")"
 sdk=$ANDROID_HOME
 image="system-images;android-34;google_apis;x86_64"
 manager=$(ls -d "$sdk"/cmdline-tools/*/bin | tail -1)
+# avdmanager and the emulator disagree on the default folder on some machines.
+export ANDROID_AVD_HOME=$PWD/build/avd
+mkdir -p "$ANDROID_AVD_HOME"
 fail() { echo "::error::Android $1"; exit 1; }
 
 sudo chmod 666 /dev/kvm
