@@ -34,17 +34,45 @@ Music Ability: a web app that turns Spotify / Apple Music listening data into an
 
 Commit and push directly to `main` (no PRs or feature branches unless asked). Message: one-line summary, then a short bullet list of what changed. Record meaningful work in `HISTORY.md`.
 
+## Who does what
+
+The main conversation runs on Opus (pinned in `.claude/settings.json`). It talks to the user, designs, judges screens, writes records, and does the final commit and push.
+
+| Agent | Model | Job |
+| --- | --- | --- |
+| `expert` | opus | Hard multi-module work, bugs with unknown cause (no commit) |
+| `node-dev` | sonnet | Implement a clear brief |
+| `auditor` | sonnet | Read-only fairness/security/privacy check, diff review before a big commit |
+| `translator` | sonnet | Sync README en/ja/zh |
+| `searcher` | haiku | Read-only code search across many files |
+
+| Size | Example | Split |
+| --- | --- | --- |
+| Small | Text, numbers, docs, a one or two line bug | Main alone |
+| Medium | One feature, several files | Main; if needed `node-dev` 1 + `auditor` 1 |
+| Large | Storage change, several new systems | Main fixes the interfaces first, then at most 2 builders on separate files, then `auditor` on the full diff |
+
+- `model: "fable"` only for a bug the main model failed to find twice or a from-scratch redesign, one at a time, asking for "conclusion and changed lines only".
+- Brief: goal (quote the user), files allowed / not allowed, interface names, the 2 to 5 rules that apply, checks to run, exact files, lines and functions. End with "보고는 25줄 이내, 한국어로".
+- Continue a stopped agent with SendMessage instead of starting a new one. Check its diff and tests before accepting. Afterwards show the user a "누가 / 한 일" table.
+
 ## Saving usage limits
 
-- Cheapest path first. If a few direct edits do it, do them yourself; no subagent. Records are written only by the main conversation.
-- Subagents only for big jobs (many files to create or scan, or translations), at most 2 at a time. Defined agents in `.claude/agents/`: `node-dev` (implement a brief), `auditor` (read-only fairness/security/privacy check), `translator` (sync README en/ja/zh). All run on sonnet.
-- Model cost: fable >> default (opus) > sonnet >> haiku. haiku for simple lookups; sonnet for checks, translations, mechanical edits; default for design judgment and complex code. `model: "fable"` only for a bug the default model failed to find twice or a from-scratch redesign, one at a time, asking for "conclusion and changed lines only".
-- Brief format: goal (quote the user), files allowed / not allowed, interface names, the 2 to 5 rules that apply, checks to run, output. End every brief with "report in 25 lines or fewer", and name the files, lines and functions so it does not search again.
+- Cheapest path first. If a few direct edits do it, no subagent: each one reloads all context. At most 2 at a time.
 - Do not Read large files whole (`server/app.js`, `server/acclaim/sources.js`, `public/js/app.js`, `public/css/styles.css`, `README*.md`): Grep for the spot, then Read with offset/limit.
-- Show only result lines of checks and logs (`tail`, `grep`); never dump whole logs or diffs.
+- Show only result lines of checks and logs (`tail`, `grep`, `git diff --stat`); never dump whole logs or diffs.
 - Batch independent commands in one call. Do not reopen files or images already seen. Crop screenshots to the part that matters.
+- Web: WebSearch first; the `web-fetch` agent only when really needed (three pages once cost 130k tokens).
 - Record (HISTORY, README) once at the end of a task, then one commit and push. Keep reports to the user short and to the point.
-- The user runs `/clear` after each task. Before ending, update HISTORY "현재 상태" and "남은 과제" so the next session can pick up from there.
+- Auto-compact runs at 50% (`.claude/settings.json`). Quote heredocs (`<<'EOF'`) when writing files from the shell.
+
+## Handoff and /clear
+
+- A new session starts from HISTORY "현재 상태" and "남은 과제". Update both before ending a task.
+- Write user decisions, new rules and blockers to a file as soon as they come up, not at the end.
+- The user runs `/clear` after each task. If the conversation gets long, save records and say it is time to clear.
+- Last line of every report: "기록 저장 끝. 이제 `/clear` 해도 돼요." or "아직 `/clear` 하지 마세요. (이유)". Before the first one, check that nothing exists only in the conversation.
+- In reports, separate "checked by tests or in the container" from "checked with a real Spotify/Apple login".
 
 ## Writing style (README, HISTORY, docs, commit messages, UI text)
 
