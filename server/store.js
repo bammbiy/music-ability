@@ -49,6 +49,12 @@ database.exec(`
     expires_at TEXT NOT NULL
   );
 
+  -- Installed apps only: the app's own settings (Spotify client ID, local secret).
+  CREATE TABLE IF NOT EXISTS app_settings (
+    name TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+  );
+
   CREATE TABLE IF NOT EXISTS album_ratings (
     user_id TEXT NOT NULL,
     album_key TEXT NOT NULL,
@@ -77,6 +83,14 @@ database.exec(`
 // Feedback added before snapshot links existed has no snapshot_id column.
 if (!database.prepare("PRAGMA table_info(feedback)").all().some((column) => column.name === "snapshot_id")) {
   database.exec("ALTER TABLE feedback ADD COLUMN snapshot_id INTEGER REFERENCES analysis_snapshots(id) ON DELETE SET NULL");
+}
+
+export function getSetting(name) {
+  return database.prepare("SELECT value FROM app_settings WHERE name = ?").get(name)?.value ?? null;
+}
+
+export function saveSetting(name, value) {
+  database.prepare("INSERT INTO app_settings (name, value) VALUES (?, ?) ON CONFLICT(name) DO UPDATE SET value = excluded.value").run(name, value);
 }
 
 export function saveConsent({ userId, provider, consentedAt }) {

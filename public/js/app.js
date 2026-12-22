@@ -1,3 +1,5 @@
+import { api } from "./api.js";
+
 const params = new URLSearchParams(window.location.search);
 const demo = params.get("demo") === "1";
 const provider = params.get("provider") || "spotify";
@@ -31,17 +33,18 @@ loadAnalysis();
 bindFeedback();
 bindRatings();
 bindMedia();
+explainLocalStorage().catch(console.error);
 loadMedia("new music");
 
 async function loadAnalysis() {
   try {
     const response = provider === "apple" && !demo
-      ? await fetch("/api/apple/analysis", {
+      ? await api("/api/apple/analysis", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ musicUserToken: sessionStorage.getItem("appleMusicUserToken") })
         })
-      : await fetch(`/api/analysis${demo ? "?demo=1" : ""}`);
+      : await api(`/api/analysis${demo ? "?demo=1" : ""}`);
     if (provider === "apple") sessionStorage.removeItem("appleMusicUserToken");
     if (!response.ok) throw new Error("analysis request failed");
     render(await response.json(), { initial: true });
@@ -55,7 +58,7 @@ async function loadAnalysis() {
 async function pollAnalysis() {
   pollCount += 1;
   try {
-    const response = await fetch("/api/analysis?cached=1");
+    const response = await api("/api/analysis?cached=1");
     if (!response.ok) return;
     render(await response.json(), { initial: false });
   } catch (error) {
@@ -320,7 +323,7 @@ function bindRatings() {
     const rating = select.value ? Number(select.value) : null;
     select.disabled = true;
     try {
-      const response = await fetch("/api/ratings", {
+      const response = await api("/api/ratings", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ key: select.dataset.key, rating })
@@ -490,6 +493,14 @@ function bindTrend(target, positions) {
   for (const element of [svg, target.querySelector("tbody")]) element.addEventListener("pointerleave", () => mark(null, null));
 }
 
+// In an installed app nothing goes to a Music Ability server.
+async function explainLocalStorage() {
+  const status = await (await api("/api/status")).json();
+  if (status.app) {
+    document.querySelector("#consent-note").textContent = "참여하면 점수, 장르 비중, 앨범 평가를 이 기기에만 저장해요. 이메일, 이름, 청취 목록은 저장하지 않아요.";
+  }
+}
+
 function bindFeedback() {
   const consentButton = document.querySelector("#consent-button");
   const feedbackForm = document.querySelector("#feedback-form");
@@ -497,7 +508,7 @@ function bindFeedback() {
   if (!consentButton || !feedbackForm || !status) return;
 
   consentButton.addEventListener("click", async () => {
-    const response = await fetch("/api/consent", { method: "POST" });
+    const response = await api("/api/consent", { method: "POST" });
     if (!response.ok) {
       status.textContent = "Spotify나 Apple Music으로 로그인한 뒤에 참여할 수 있어요.";
       return;
@@ -505,13 +516,13 @@ function bindFeedback() {
     showConsented();
     state.ratingsEnabled = true;
     if (state.analysis) renderRatings(state.analysis.listenedAlbums || [], state.analysis.source === "demo");
-    status.textContent = "참여했어요. 다음 분석부터 점수와 장르 비중이 익명으로 저장돼요.";
+    status.textContent = "참여했어요. 다음 분석부터 점수와 장르 비중을 저장해요.";
   });
 
   feedbackForm.addEventListener("submit", async (event) => {
     event.preventDefault();
     const form = new FormData(feedbackForm);
-    const send = (targetType, targetId, rating) => fetch("/api/feedback", {
+    const send = (targetType, targetId, rating) => api("/api/feedback", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ targetType, targetId, rating })
@@ -551,7 +562,7 @@ async function loadMedia(query) {
   if (!container) return;
 
   container.innerHTML = "<p class=\"empty\">소식을 찾고 있어요.</p>";
-  const response = await fetch(`/api/media?q=${encodeURIComponent(query)}`);
+  const response = await api(`/api/media?q=${encodeURIComponent(query)}`);
   if (!response.ok) {
     container.innerHTML = response.status === 429
       ? "<p class=\"empty\">검색을 너무 자주 했어요. 1분 뒤에 다시 찾아 주세요.</p>"

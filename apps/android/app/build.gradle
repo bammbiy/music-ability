@@ -1,0 +1,30 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace = 'io.github.bammbiy.musicability'
+    compileSdk = 36
+
+    defaultConfig {
+        applicationId = 'io.github.bammbiy.musicability'
+        minSdk = 26
+        targetSdk = 36
+        versionCode = 1
+        versionName = '0.1.0'
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    // Made by "npm run build:mobile" in the repository root.
+    sourceSets.main.assets.srcDirs = [rootProject.file('../mobile/dist')]
+}
+
+def webFiles = tasks.register('webFiles', Exec) {
+    workingDir = rootProject.file('../..')
+    commandLine = [System.getProperty('os.name').startsWith('Windows') ? 'node.exe' : 'node', 'scripts/build-mobile.mjs']
+}
+tasks.named('preBuild') { dependsOn webFiles }

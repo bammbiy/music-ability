@@ -39,6 +39,22 @@ npm start
 | `npm run learn-weights` | スコアへのフィードバックから推奨の重みを出力（回答が50件以上必要） |
 | `npm run backup` | SQLiteデータベースを `data/backups` にコピー |
 
+## インストールするアプリ
+
+Web のほかに、パソコン用プログラム(Windows、macOS、Linux)と Android、iOS アプリがあります。アプリにサーバーは要りません。Web と同じサーバーコードが端末の中で動き、データもその端末にだけ保存します。
+
+| 種類 | フォルダー | 作り方 |
+| --- | --- | --- |
+| パソコン | `apps/desktop` | `npm ci` のあと `npm start` で実行、`npm run dist` でインストーラーを作成 |
+| Android | `apps/android` | `./gradlew assembleDebug` または Android Studio |
+| iOS | `apps/ios` | リポジトリのルートで `npm run build:mobile` を実行し、Mac の Xcode で `MusicAbility.xcodeproj` を開く |
+
+GitHub の Actions タブで Apps の実行結果を開くと、インストーラーと APK をダウンロードできます。
+
+最初に一度だけ Spotify の Client ID が必要です。Spotify の開発者画面で Redirect URI に `http://127.0.0.1:43117/callback` を登録し、アプリ最初の画面の「Spotify 연결 설정」に Client ID を入れます。Client Secret は使いません(PKCE)。ビルド前に `apps/config.json` に入れておけば、この手順は不要です。
+
+Web との違いは次のとおりです。Apple Music はまだ接続できず、ほかの利用者のアルバム評価と上位 % は表示されません。アプリを完全に閉じると、もう一度ログインします。構成、署名、ストア登録は [docs/APPS.md](docs/APPS.md)(韓国語)にあります。
+
 ## 設定
 
 `.env.example` をコピーして、プロジェクトのルートに `.env` を作ります。`.env` はGitに上げません。
@@ -159,7 +175,7 @@ YouTube Data APIは、YouTube Musicの個人の再生履歴を提供していま
 
 ## 技術
 
-- Node.js組み込みのHTTPサーバーとSQLite（`node:sqlite`）、外部依存なし
+- Node.js組み込みのHTTPサーバーとSQLite（`node:sqlite`）、外部依存なし。パソコン用プログラムのビルドにだけ Electron を使用（`apps/desktop`）
 - Spotify Web API、Apple MusicKit on the Web
 - MusicBrainz、Wikidata、Wikipedia、ListenBrainz、Discogs、Last.fm
 - HTML、CSS、JavaScript（ビルドなし）、フォントはPretendardを直接同梱

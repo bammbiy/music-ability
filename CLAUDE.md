@@ -1,8 +1,8 @@
 # CLAUDE.md
 
-Music Ability: a web app that turns Spotify / Apple Music listening data into an explainable "music ability" score (genre spread, depth, discovery, new releases, how well-regarded the albums are). The score describes listening habits, not skill. Not a public service yet.
+Music Ability: a web app that turns Spotify / Apple Music listening data into an explainable "music ability" score (genre spread, depth, discovery, new releases, how well-regarded the albums are). The score describes listening habits, not skill. Also ships as desktop (Electron), Android and iOS apps that run the same code on the device. Not a public service yet.
 
-- Node.js built-ins only (no dependencies, no build), `node:sqlite`, vanilla HTML/CSS/JS. Node 24+ (Node 22 works with a SQLite warning).
+- Node.js built-ins only (no dependencies, no build; only exception: Electron inside `apps/desktop`), `node:sqlite`, vanilla HTML/CSS/JS. Node 24+ (Node 22 works with a SQLite warning).
 - Talk to the user in Korean. User-facing UI text is Korean (해요체).
 - This file is loaded on every turn: keep it short. Details live in the files below; read only the part you need.
 
@@ -13,15 +13,16 @@ Music Ability: a web app that turns Spotify / Apple Music listening data into an
 | `docs/RULES.md` | Full workflow, definition of done, security/privacy, data-source, scoring-fairness, UI rules, environment notes | Before work in that area (Grep the section) |
 | `HISTORY.md` | Current state, open tasks, decisions, dated work log | Start of a task; append when done |
 | `docs/DEPLOY.md` | Docker image, health check, backups, deploy steps | Deploy or server lifecycle work |
+| `docs/APPS.md` | How the desktop, Android and iOS apps work, build, signing | Before touching `apps/`, or adding a `node:` import, store function or outside host in `server/` |
 | `README.md` (+ `.en` `.ja` `.zh`) | User-facing docs in four languages | When behavior, config or APIs change (update all four) |
 
 ## Commands
 
-`npm start` (demo: `/dashboard.html?demo=1`) · `npm run check` · `npm test` · `npm run probe -- "<artist>" "<album>"` (live APIs) · `npm run collect` (reference albums, minutes) · `npm run learn-weights` · `npm run backup`
+`npm start` (demo: `/dashboard.html?demo=1`) · `npm run check` · `npm test` · `npm run probe -- "<artist>" "<album>"` (live APIs) · `npm run collect` (reference albums, minutes) · `npm run learn-weights` · `npm run backup` · `npm run build:mobile` (web files for the phone apps)
 
 ## Code map
 
-`server/app.js` HTTP, sessions, OAuth, APIs · `server/analysis.js` pure scoring (`SCORE_WEIGHTS`) · `server/learning.js` weight suggestions · `server/store.js` SQLite · `server/acclaim/` collection (`sources.js`), matching (`match.js`), Wikipedia parser, evidence model (`score.js`), genre/popularity fill (`artists.js`) · `public/` landing + dashboard · `tests/` (flow.test.js runs the real server against fake Spotify/Apple).
+`server/app.js` HTTP, sessions, OAuth, APIs · `server/analysis.js` pure scoring (`SCORE_WEIGHTS`) · `server/learning.js` weight suggestions · `server/store.js` SQLite · `server/acclaim/` collection (`sources.js`), matching (`match.js`), Wikipedia parser, evidence model (`score.js`), genre/popularity fill (`artists.js`) · `public/` landing + dashboard · `apps/` desktop, android, ios, mobile (server code running in a web view) · `tests/` (flow.test.js runs the real server against fake Spotify/Apple).
 
 ## Must always hold (full text in docs/RULES.md)
 

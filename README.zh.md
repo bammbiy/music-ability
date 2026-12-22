@@ -39,6 +39,22 @@ npm start
 | `npm run learn-weights` | 根据分数反馈输出推荐权重（需要至少 50 条回答） |
 | `npm run backup` | 将 SQLite 数据库复制到 `data/backups` |
 
+## 安装版应用
+
+除了网页版，还有电脑程序(Windows、macOS、Linux)以及 Android 和 iOS 应用。应用不需要服务器。与网页版相同的服务器代码在设备内运行，数据也只保存在该设备上。
+
+| 种类 | 文件夹 | 构建方法 |
+| --- | --- | --- |
+| 电脑 | `apps/desktop` | 执行 `npm ci` 后，用 `npm start` 运行，用 `npm run dist` 生成安装文件 |
+| Android | `apps/android` | `./gradlew assembleDebug` 或 Android Studio |
+| iOS | `apps/ios` | 在仓库根目录执行 `npm run build:mobile`，再用 Mac 的 Xcode 打开 `MusicAbility.xcodeproj` |
+
+在 GitHub 的 Actions 页面打开 Apps 的运行结果，可以下载安装文件和 APK。
+
+第一次使用需要 Spotify Client ID。在 Spotify 开发者页面把 `http://127.0.0.1:43117/callback` 登记为 Redirect URI，然后在应用首页的“Spotify 연결 설정”中填入 Client ID。不使用 Client Secret(PKCE)。如果构建前写入 `apps/config.json`，就不需要这一步。
+
+与网页版的区别：暂时不能连接 Apple Music，不显示其他用户的专辑评分和排名百分比，完全关闭应用后需要重新登录。结构、签名和上架说明见 [docs/APPS.md](docs/APPS.md)(韩文)。
+
 ## 配置
 
 复制 `.env.example`，在项目根目录创建 `.env`。不要把 `.env` 提交到 Git。
@@ -159,7 +175,7 @@ YouTube Data API 不提供 YouTube Music 的个人收听记录。因此目前只
 
 ## 技术
 
-- Node.js 内置 HTTP 服务器和 SQLite（`node:sqlite`），没有外部依赖
+- Node.js 内置 HTTP 服务器和 SQLite（`node:sqlite`），没有外部依赖。只有构建电脑程序时使用 Electron（`apps/desktop`）
 - Spotify Web API、Apple MusicKit on the Web
 - MusicBrainz、Wikidata、Wikipedia、ListenBrainz、Discogs、Last.fm
 - HTML、CSS、JavaScript（无需构建），字体直接内置 Pretendard

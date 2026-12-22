@@ -1,0 +1,37 @@
+{
+  "name": "music-ability-desktop",
+  "productName": "Music Ability",
+  "version": "0.1.0",
+  "description": "Music Ability desktop app: the web app's server and pages in one window.",
+  "author": "Music Ability",
+  "homepage": "https://github.com/bammbiy/music-ability",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "main": "main.mjs",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --publish never"
+  },
+  "devDependencies": {
+    "electron": "44.12.1",
+    "electron-builder": "26.18.1"
+  },
+  "build": {
+    "appId": "io.github.bammbiy.musicability",
+    "artifactName": "MusicAbility-${version}-${os}-${arch}.${ext}",
+    "directories": { "output": "out", "buildResources": "build" },
+    "files": ["main.mjs", "package.json"],
+    "extraResources": [
+      { "from": "../../server", "to": "app/server" },
+      { "from": "../../public", "to": "app/public" },
+      { "from": "../../package.json", "to": "app/package.json" },
+      { "from": "../config.json", "to": "config.json" }
+    ],
+    "electronLanguages": ["ko", "en", "en-US"],
+    "win": { "target": [{ "target": "nsis", "arch": ["x64"] }] },
+    "nsis": { "oneClick": false, "allowToChangeInstallationDirectory": true },
+    "mac": { "target": [{ "target": "dmg", "arch": ["universal"] }], "category": "public.app-category.music", "identity": "-" },
+    "linux": { "target": ["AppImage"], "category": "Audio" }
+  }
+}

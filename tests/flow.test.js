@@ -5,6 +5,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
+import { createHash } from "node:crypto";
 import { spawn } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -365,4 +366,82 @@ test("requests from other sites and bad callbacks are rejected", async () => {
   await mallory.request("/login");
   const forged = await mallory.request("/callback?code=mallory&state=forged");
   assert.equal(forged.location, "/?auth=failed");
+});
+
+// The desktop app: PKCE instead of a secret, and the login finishes in the
+// system browser, which hands the answer over to the app window.
+test("desktop app mode: client ID setup, browser hand-over, PKCE token request", async () => {
+  const forms = [];
+  const fakeAccounts = http.createServer(async (req, res) => {
+    let body = "";
+    for await (const chunk of req) body += chunk;
+    if (req.url === "/api/token") forms.push({ form: new URLSearchParams(body), authorization: req.headers.authorization });
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(JSON.stringify(req.url === "/api/token" ? { access_token: "t", refresh_token: "r", expires_in: 3600 } : { id: "me" }));
+  });
+  await new Promise((resolve) => fakeAccounts.listen(0, "127.0.0.1", resolve));
+  const accounts = `http://127.0.0.1:${fakeAccounts.address().port}`;
+  const port = await freePort();
+  const url = `http://127.0.0.1:${port}`;
+  const start = async () => {
+    const child = spawn(process.execPath, ["server/app.js"], {
+      cwd: root,
+      env: {
+        ...process.env, APP_MODE: "desktop", HOST: "127.0.0.1", PORT: String(port), SPOTIFY_CLIENT_ID: "", SPOTIFY_CLIENT_SECRET: "ignored",
+        SPOTIFY_REDIRECT_URI: `${url}/callback`, SPOTIFY_ACCOUNTS_URL: accounts, SPOTIFY_API_URL: accounts,
+        DATABASE_PATH: join(dir, "desktop.sqlite"), ACCLAIM_ENABLED: "0"
+      },
+      stdio: ["ignore", "ignore", "ignore", "ipc"]
+    });
+    await new Promise((resolve, reject) => {
+      child.once("message", resolve);
+      child.once("exit", () => reject(new Error("desktop server did not start")));
+    });
+    return child;
+  };
+  const get = (path, cookie = "") => fetch(`${url}${path}`, { redirect: "manual", headers: { cookie } });
+
+  let child = await start();
+  try {
+    assert.equal((await get("/login")).headers.get("location"), "/?demo=1&missingSpotify=1");
+    const saved = await fetch(`${url}/api/app/spotify-client`, { method: "POST", headers: { Origin: url }, body: JSON.stringify({ clientId: "b".repeat(32) }) });
+    assert.equal(saved.status, 200);
+
+    // Closing the app closes the channel, which must stop the server.
+    const exited = new Promise((resolve) => child.once("exit", resolve));
+    child.disconnect();
+    assert.equal(await exited, 0);
+    child = await start();
+
+    const login = await get("/login");
+    const cookie = login.headers.getSetCookie()[0].split(";")[0];
+    const authorize = new URL(login.headers.get("location"));
+    assert.equal(authorize.searchParams.get("client_id"), "b".repeat(32), "client ID survives a restart");
+    const search = `?code=c&state=${authorize.searchParams.get("state")}`;
+
+    const message = new Promise((resolve) => child.once("message", resolve));
+    assert.equal((await get(`/callback${search}`)).headers.get("location"), "/app-return.html");
+    assert.deepEqual(await message, { type: "spotify-callback", search });
+    assert.equal((await get(`/callback${search}&app=1`)).headers.get("location"), "/?auth=failed", "no session, no login and no second hand-over");
+
+    assert.equal((await get(`/callback${search}&app=1`, cookie)).headers.get("location"), "/dashboard.html");
+    assert.equal(forms.length, 1);
+    assert.equal(forms[0].authorization, undefined);
+    assert.equal(createHash("sha256").update(forms[0].form.get("code_verifier")).digest("base64url"), authorize.searchParams.get("code_challenge"));
+  } finally {
+    child.kill();
+    await new Promise((resolve) => fakeAccounts.close(resolve));
+  }
+});
+
+test("the web server has no app settings endpoint", async () => {
+  const response = await fetch(`${base}/api/app/spotify-client`, { method: "POST", headers: { Origin: base }, body: "{}" });
+  assert.equal(response.status, 404);
+});
+
+test("a broken request gets an error answer and does not stop the server", async () => {
+  const response = await fetch(`${base}/api/apple/analysis`, { method: "POST", headers: { Origin: base }, body: "{bad" });
+  assert.equal(response.status, 400);
+  assert.deepEqual(await response.json(), { error: "invalid_json" });
+  assert.equal((await fetch(`${base}/healthz`)).status, 200);
 });

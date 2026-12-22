@@ -198,6 +198,61 @@ a {
   font-size: var(--step--1);
 }
 
+/* Shown only in the installed apps */
+.app-setup {
+  max-width: 34em;
+  margin-top: 16px;
+  padding: 18px;
+  border: 1px solid var(--plate-lo);
+  border-radius: 12px;
+  background: var(--plate-hi);
+  font-size: var(--step--1);
+}
+
+.app-setup h2 {
+  font-size: var(--step-1);
+}
+
+.app-setup ol {
+  margin: 12px 0;
+  padding-left: 1.4em;
+}
+
+.app-setup code {
+  display: block;
+  width: fit-content;
+  margin: 4px 0;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: var(--plate);
+  user-select: all;
+  word-break: break-all;
+}
+
+.app-setup label {
+  font-weight: 700;
+}
+
+.app-setup-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 6px 0;
+}
+
+.app-setup input {
+  flex: 1 1 14em;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--plate-lo);
+  border-radius: 8px;
+  color: var(--ink);
+  font: inherit;
+  /* Below 16px, iPhones zoom the page when the field gets focus. */
+  font-size: 16px;
+}
+
 .privacy {
   max-width: 34em;
   margin-top: 28px;
@@ -1052,7 +1107,7 @@ a {
   .landing,
   .master,
   .split {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .knobs {

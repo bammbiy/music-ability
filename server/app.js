@@ -1,10 +1,10 @@
 import http from "node:http";
 import { existsSync, readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { extname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { checkDatabase, closeDatabase, deleteAlbumRating, deleteUserData, getAlbumCacheStats, getLatestScores, getUserRatings, hasConsent, saveAlbumRating, saveAnalysisSnapshot, saveConsent, saveFeedback } from "./store.js";
+import { checkDatabase, closeDatabase, deleteAlbumRating, deleteUserData, getAlbumCacheStats, getLatestScores, getSetting, getUserRatings, hasConsent, saveAlbumRating, saveAnalysisSnapshot, saveConsent, saveFeedback, saveSetting } from "./store.js";
 import { albumKey } from "./acclaim/score.js";
 import { buildAnalysis, buildTrend } from "./analysis.js";
 import { artistsForTrend, artistsToFill, fillFromProfiles } from "./acclaim/artists.js";
@@ -18,8 +18,13 @@ const publicDir = join(rootDir, "public");
 loadEnv();
 
 const PORT = Number(process.env.PORT || 3003);
-const SPOTIFY_CLIENT_ID = process.env.SPOTIFY_CLIENT_ID || "";
-const SPOTIFY_CLIENT_SECRET = process.env.SPOTIFY_CLIENT_SECRET || "";
+// Empty means all interfaces (containers need that); the desktop app sets 127.0.0.1.
+const HOST = process.env.HOST || undefined;
+// "desktop" or "mobile" when this server runs inside an installed app for one
+// person. Apps cannot keep a client secret, so they log in with PKCE.
+const APP_MODE = ["desktop", "mobile"].includes(process.env.APP_MODE) ? process.env.APP_MODE : "";
+let spotifyClientId = (APP_MODE && getSetting("spotifyClientId")) || process.env.SPOTIFY_CLIENT_ID || "";
+const SPOTIFY_CLIENT_SECRET = APP_MODE ? "" : process.env.SPOTIFY_CLIENT_SECRET || "";
 const SPOTIFY_REDIRECT_URI = process.env.SPOTIFY_REDIRECT_URI || `http://127.0.0.1:${PORT}/callback`;
 // Overridable only so integration tests can point at a local fake Spotify.
 const SPOTIFY_ACCOUNTS_URL = process.env.SPOTIFY_ACCOUNTS_URL || "https://accounts.spotify.com";
@@ -98,6 +103,8 @@ const server = http.createServer(async (req, res) => {
   for (const [name, value] of Object.entries(securityHeaders)) res.setHeader(name, value);
   if (COOKIE_SECURE) res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
 
+  // Handlers are awaited so their errors reach the catch below. Without it one
+  // bad request would be an unhandled rejection and stop the whole server.
   try {
     const url = new URL(req.url || "/", "http://localhost");
 
@@ -124,7 +131,9 @@ const server = http.createServer(async (req, res) => {
 
     if (url.pathname === "/api/status") {
       return sendJson(res, {
-        spotifyConfigured: Boolean(SPOTIFY_CLIENT_ID && SPOTIFY_CLIENT_SECRET),
+        spotifyConfigured: spotifyConfigured(),
+        app: APP_MODE || null,
+        spotifyRedirectUri: APP_MODE ? SPOTIFY_REDIRECT_URI : null,
         appleConfigured: Boolean(APPLE_MUSICKIT_DEVELOPER_TOKEN),
         appleDeveloperToken: APPLE_MUSICKIT_DEVELOPER_TOKEN || null,
         demoAvailable: true,
@@ -136,19 +145,19 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (url.pathname === "/login") {
-      return handleLogin(req, res);
+      return await handleLogin(req, res);
     }
 
     if (url.pathname === "/callback") {
-      return handleCallback(req, res, url);
+      return await handleCallback(req, res, url);
     }
 
     if (url.pathname === "/api/me") {
-      return handleMe(req, res);
+      return await handleMe(req, res);
     }
 
     if (url.pathname === "/api/analysis") {
-      return handleAnalysis(req, res, url);
+      return await handleAnalysis(req, res, url);
     }
 
     if (url.pathname === "/api/acclaim/status") {
@@ -156,30 +165,34 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (url.pathname === "/api/apple/analysis" && req.method === "POST") {
-      return handleAppleAnalysis(req, res);
+      return await handleAppleAnalysis(req, res);
     }
 
     if (url.pathname === "/api/media" && req.method === "GET") {
-      return handleMedia(req, res, url);
+      return await handleMedia(req, res, url);
     }
 
     if (url.pathname === "/api/consent" && req.method === "POST") {
-      return handleConsent(req, res);
+      return await handleConsent(req, res);
     }
 
     if (url.pathname === "/api/account/disconnect" && req.method === "POST") {
-      return handleDisconnect(req, res);
+      return await handleDisconnect(req, res);
+    }
+
+    if (APP_MODE && url.pathname === "/api/app/spotify-client" && req.method === "POST") {
+      return await handleSpotifyClient(req, res);
     }
 
     if (url.pathname === "/api/feedback" && req.method === "POST") {
-      return handleFeedback(req, res);
+      return await handleFeedback(req, res);
     }
 
     if (url.pathname === "/api/ratings" && req.method === "POST") {
-      return handleAlbumRating(req, res);
+      return await handleAlbumRating(req, res);
     }
 
-    return serveStatic(res, url.pathname);
+    return await serveStatic(res, url.pathname);
   } catch (error) {
     if (error instanceof HttpError) {
       return sendJson(res, { error: error.code }, error.status);
@@ -189,15 +202,18 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-setInterval(sweepExpiredState, 60 * 1000).unref();
+// Browser timers (phone apps) have no unref.
+setInterval(sweepExpiredState, 60 * 1000).unref?.();
 
-server.listen(PORT, () => {
+server.listen(PORT, HOST, () => {
   console.log(`Music Ability running at http://localhost:${PORT}`);
+  if (APP_MODE === "desktop") process.send?.({ type: "ready" });
 });
 
 // Containers stop with SIGTERM: finish open requests, then close the database
 // so the SQLite write-ahead log is folded back into the main file.
-for (const signal of ["SIGTERM", "SIGINT"]) {
+// The desktop app closes the IPC channel instead, also when it crashes.
+for (const signal of ["SIGTERM", "SIGINT", ...(APP_MODE === "desktop" ? ["disconnect"] : [])]) {
   process.once(signal, () => {
     console.log(`${signal} received, shutting down`);
     server.close(() => {
@@ -209,8 +225,40 @@ for (const signal of ["SIGTERM", "SIGINT"]) {
   });
 }
 
+function spotifyConfigured() {
+  return Boolean(spotifyClientId && (SPOTIFY_CLIENT_SECRET || APP_MODE));
+}
+
+// Token requests: the web server proves itself with its secret, apps only name
+// themselves (PKCE proves the login instead).
+function spotifyTokenRequest(form) {
+  const body = new URLSearchParams(form);
+  const headers = { "Content-Type": "application/x-www-form-urlencoded" };
+  if (SPOTIFY_CLIENT_SECRET) {
+    headers.Authorization = `Basic ${Buffer.from(`${spotifyClientId}:${SPOTIFY_CLIENT_SECRET}`).toString("base64")}`;
+  } else {
+    body.set("client_id", spotifyClientId);
+  }
+  return fetch(`${SPOTIFY_ACCOUNTS_URL}/api/token`, {
+    method: "POST",
+    signal: AbortSignal.timeout(EXTERNAL_FETCH_TIMEOUT_MS),
+    headers,
+    body
+  });
+}
+
+// Installed apps only: remembers which Spotify developer app to log in with.
+// A client ID is public, not a secret.
+async function handleSpotifyClient(req, res) {
+  const clientId = String((await readJson(req)).clientId || "").trim();
+  if (!/^[0-9a-f]{32}$/i.test(clientId)) throw new HttpError(400, "invalid_client_id");
+  saveSetting("spotifyClientId", clientId);
+  spotifyClientId = clientId;
+  return sendJson(res, { saved: true });
+}
+
 async function handleLogin(req, res) {
-  if (!SPOTIFY_CLIENT_ID || !SPOTIFY_CLIENT_SECRET) {
+  if (!spotifyConfigured()) {
     redirect(res, "/?demo=1&missingSpotify=1");
     return;
   }
@@ -225,47 +273,56 @@ async function handleLogin(req, res) {
 
   const sessionId = getOrCreateSession(req, res);
   const state = randomBytes(16).toString("hex");
-  sessions.get(sessionId).state = state;
+  const session = sessions.get(sessionId);
+  session.state = state;
 
   const authUrl = new URL(`${SPOTIFY_ACCOUNTS_URL}/authorize`);
   authUrl.searchParams.set("response_type", "code");
-  authUrl.searchParams.set("client_id", SPOTIFY_CLIENT_ID);
+  authUrl.searchParams.set("client_id", spotifyClientId);
   authUrl.searchParams.set("scope", spotifyScopes.join(" "));
   authUrl.searchParams.set("redirect_uri", SPOTIFY_REDIRECT_URI);
   authUrl.searchParams.set("state", state);
+  if (!SPOTIFY_CLIENT_SECRET) {
+    session.codeVerifier = randomBytes(48).toString("hex");
+    authUrl.searchParams.set("code_challenge_method", "S256");
+    authUrl.searchParams.set("code_challenge", createHash("sha256").update(session.codeVerifier).digest("base64url"));
+  }
 
   redirect(res, authUrl.toString());
 }
 
 async function handleCallback(req, res, url) {
   const session = getSession(req);
+  // The desktop app logs in through the system browser, which does not have
+  // the app window's session. Hand the answer to the app; its window opens
+  // this address again (app=1) and the state check below happens there.
+  if (APP_MODE === "desktop" && !session && url.searchParams.get("app") !== "1") {
+    process.send?.({ type: "spotify-callback", search: url.search });
+    redirect(res, "/app-return.html");
+    return;
+  }
   const code = url.searchParams.get("code");
   const state = url.searchParams.get("state");
 
   const expectedState = session?.state;
-  if (session) delete session.state;
+  const codeVerifier = session?.codeVerifier;
+  if (session) {
+    delete session.state;
+    delete session.codeVerifier;
+  }
   if (!session || !code || !state || !expectedState || !safeEqual(state, expectedState)) {
     redirect(res, "/?auth=failed");
     return;
   }
 
-  const body = new URLSearchParams({
+  const tokenResponse = await spotifyTokenRequest({
     grant_type: "authorization_code",
     code,
-    redirect_uri: SPOTIFY_REDIRECT_URI
-  });
+    redirect_uri: SPOTIFY_REDIRECT_URI,
+    ...(codeVerifier ? { code_verifier: codeVerifier } : {})
+  }).catch(() => null);
 
-  const tokenResponse = await fetch(`${SPOTIFY_ACCOUNTS_URL}/api/token`, {
-    method: "POST",
-    signal: AbortSignal.timeout(EXTERNAL_FETCH_TIMEOUT_MS),
-    headers: {
-      Authorization: `Basic ${Buffer.from(`${SPOTIFY_CLIENT_ID}:${SPOTIFY_CLIENT_SECRET}`).toString("base64")}`,
-      "Content-Type": "application/x-www-form-urlencoded"
-    },
-    body
-  });
-
-  if (!tokenResponse.ok) {
+  if (!tokenResponse?.ok) {
     redirect(res, "/?auth=token_failed");
     return;
   }
@@ -744,15 +801,7 @@ async function ensureFreshSpotifyToken(session) {
   if (!session.refreshToken) throw new HttpError(401, "spotify_reauth_required");
 
   session.refreshing ||= (async () => {
-    const response = await fetch(`${SPOTIFY_ACCOUNTS_URL}/api/token`, {
-      method: "POST",
-      signal: AbortSignal.timeout(EXTERNAL_FETCH_TIMEOUT_MS),
-      headers: {
-        Authorization: `Basic ${Buffer.from(`${SPOTIFY_CLIENT_ID}:${SPOTIFY_CLIENT_SECRET}`).toString("base64")}`,
-        "Content-Type": "application/x-www-form-urlencoded"
-      },
-      body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: session.refreshToken })
-    });
+    const response = await spotifyTokenRequest({ grant_type: "refresh_token", refresh_token: session.refreshToken });
     if (!response.ok) {
       delete session.accessToken;
       delete session.refreshToken;
@@ -916,6 +965,16 @@ function allowRequest(req, { key, max, windowMs }) {
 }
 
 function resolveSessionSecret() {
+  // An installed app makes its own secret once, so the anonymous user ID (and
+  // the consent and ratings under it) stays the same after a restart.
+  if (APP_MODE) {
+    let secret = getSetting("sessionSecret");
+    if (!secret) {
+      secret = randomBytes(32).toString("hex");
+      saveSetting("sessionSecret", secret);
+    }
+    return secret;
+  }
   const configured = process.env.SESSION_SECRET || "";
   const placeholder = !configured || configured.startsWith("change_this") || configured === "use_a_long_random_value" || configured === "dev-session-secret";
   if (!placeholder && configured.length >= 32) return configured;

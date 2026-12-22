@@ -39,6 +39,22 @@ npm start
 | `npm run learn-weights` | 점수 피드백으로 추천 가중치 출력(답변 50개 이상 필요) |
 | `npm run backup` | SQLite 데이터베이스를 `data/backups`에 복사 |
 
+## 설치하는 앱
+
+웹 말고도 컴퓨터 프로그램(Windows, macOS, Linux)과 Android, iOS 앱이 있습니다. 앱은 서버가 필요 없습니다. 웹과 같은 서버 코드가 기기 안에서 돌고, 자료도 그 기기에만 저장합니다.
+
+| 종류 | 폴더 | 만드는 방법 |
+| --- | --- | --- |
+| 컴퓨터 | `apps/desktop` | `npm ci` 후 `npm start`로 실행, `npm run dist`로 설치 파일 생성 |
+| Android | `apps/android` | `./gradlew assembleDebug` 또는 Android Studio |
+| iOS | `apps/ios` | `npm run build:mobile`을 저장소 루트에서 실행한 뒤 Mac의 Xcode로 `MusicAbility.xcodeproj` 열기 |
+
+GitHub의 Actions 탭에서 Apps 실행 결과를 열면 설치 파일과 APK를 받을 수 있습니다.
+
+처음 한 번 Spotify Client ID가 필요합니다. Spotify 개발자 화면에서 Redirect URI로 `http://127.0.0.1:43117/callback`을 등록하고, 앱 첫 화면의 "Spotify 연결 설정"에 Client ID를 넣습니다. Client Secret은 쓰지 않습니다(PKCE). `apps/config.json`에 미리 넣고 만들면 이 단계가 없어집니다.
+
+웹과 다른 점은 이렇습니다. Apple Music은 아직 연결할 수 없고, 다른 사용자의 앨범 평가와 상위 % 표시는 나오지 않습니다. 앱을 완전히 닫으면 다시 로그인합니다. 구조와 서명, 스토어 등록은 [docs/APPS.md](docs/APPS.md)에 있습니다.
+
 ## 설정
 
 `.env.example`을 복사해 프로젝트 루트에 `.env`를 만듭니다. `.env`는 Git에 올리지 않습니다.
@@ -159,7 +175,7 @@ YouTube Data API는 YouTube Music 개인 청취 기록을 제공하지 않습니
 
 ## 기술
 
-- Node.js 내장 HTTP 서버와 SQLite(`node:sqlite`), 외부 의존성 없음
+- Node.js 내장 HTTP 서버와 SQLite(`node:sqlite`), 외부 의존성 없음. 컴퓨터 프로그램을 만들 때만 Electron 사용(`apps/desktop`)
 - Spotify Web API, Apple MusicKit on the Web
 - MusicBrainz, Wikidata, Wikipedia, ListenBrainz, Discogs, Last.fm
 - HTML, CSS, JavaScript(빌드 없음), 폰트는 Pretendard를 직접 포함

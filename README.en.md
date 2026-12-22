@@ -39,6 +39,22 @@ Open `http://127.0.0.1:3003` in a browser. Even without Spotify keys, you can se
 | `npm run learn-weights` | Print recommended weights from score feedback (needs at least 50 answers) |
 | `npm run backup` | Copy the SQLite database to `data/backups` |
 
+## Installable apps
+
+Besides the web version there is a desktop program (Windows, macOS, Linux) and an Android and an iOS app. The apps need no server. The same server code as on the web runs on the device, and data stays on that device.
+
+| Kind | Folder | How to build |
+| --- | --- | --- |
+| Desktop | `apps/desktop` | `npm ci`, then `npm start` to run it or `npm run dist` to make an installer |
+| Android | `apps/android` | `./gradlew assembleDebug` or Android Studio |
+| iOS | `apps/ios` | Run `npm run build:mobile` in the repository root, then open `MusicAbility.xcodeproj` in Xcode on a Mac |
+
+Installers and the APK can be downloaded from an Apps run in the Actions tab on GitHub.
+
+The apps need a Spotify Client ID once. Register `http://127.0.0.1:43117/callback` as a Redirect URI in the Spotify developer dashboard, then enter the Client ID under "Spotify 연결 설정" on the app's first screen. No Client Secret is used (PKCE). If you put the ID in `apps/config.json` before building, this step goes away.
+
+Differences from the web: Apple Music cannot be connected yet, other users' album ratings and the percentile are not shown, and you log in again after closing the app completely. Structure, signing and store release are in [docs/APPS.md](docs/APPS.md) (Korean).
+
 ## Configuration
 
 Copy `.env.example` to create `.env` in the project root. Do not commit `.env` to Git.
@@ -159,7 +175,7 @@ A `Dockerfile`, a health check endpoint (`GET /healthz`), shutdown signal handli
 
 ## Tech
 
-- Node.js built-in HTTP server and SQLite (`node:sqlite`), no external dependencies
+- Node.js built-in HTTP server and SQLite (`node:sqlite`), no external dependencies. Only the desktop program is built with Electron (`apps/desktop`)
 - Spotify Web API, Apple MusicKit on the Web
 - MusicBrainz, Wikidata, Wikipedia, ListenBrainz, Discogs, Last.fm
 - HTML, CSS, JavaScript (no build), with the Pretendard font included directly
