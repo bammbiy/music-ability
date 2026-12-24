@@ -108,7 +108,7 @@ test("collects identity, critic scores and ratings from open sources", { timeout
     [/query\.wikidata\.org/, wikidata],
     [/en\.wikipedia\.org/, { query: { pages: [{ revisions: [{ slots: { main: { content: "{{Music ratings\n| MC = 100/100<ref>x</ref>\n| rev1 = [[AllMusic]]\n| rev1score = {{Rating|5|5}}\n| rev2 = ''[[Q (magazine)|Q]]''\n| rev2score = {{Rating|5|5}}\n}}" } } }] }] } }],
     [/api\.listenbrainz\.org/, [{ release_group_mbid: MBID, total_listen_count: 900000, total_user_count: 15000 }]],
-    [/api\.discogs\.com\/database\/search/, { results: [{ id: 21491, title: "Radiohead - OK Computer", community: { have: 90000, want: 30000 } }] }],
+    [/api\.discogs\.com\/database\/search/, { results: [{ id: 21491, title: "Radiohead - OK Computer" }] }],
     [/api\.discogs\.com\/masters\/21491/, { main_release: 4950798 }],
     [/api\.discogs\.com\/releases\/4950798/, { community: { rating: { average: 4.6, count: 5000 } } }],
     [/ws\.audioscrobbler\.com/, { album: { listeners: "3000000", playcount: "150000000" } }]
@@ -125,7 +125,7 @@ test("collects identity, critic scores and ratings from open sources", { timeout
     // Film/game outlets and unknown reviewers are dropped; Spin's bare "8.2" has no known scale.
     assert.deepEqual(record.critics.filter((review) => !review.via).map((review) => [review.source, review.score]), [["pitchfork", 100], ["allmusic", 100], ["robert christgau", 90], ["album of the year", 94]]);
     assert.equal(record.discogs.rating, 92);
-    assert.equal(record.discogs.have, 90000);
+    assert.equal(record.discogs.votes, 5000);
     assert.equal(record.lastfm.listeners, 3000000);
     assert.deepEqual(record.sources, ["musicbrainz", "wikidata", "wikipedia", "listenbrainz", "discogs", "lastfm"]);
     assert.deepEqual(record.recognition.awards, ["Grammy Award for Best Alternative Music Album"]);

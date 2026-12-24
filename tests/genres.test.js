@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { classifyGenre, GENRE_CHANNELS, localizeGenre } from "../server/genres.js";
-import { buildAnalysis } from "../server/analysis.js";
+import { classifyGenre, GENRE_CHANNELS, localizeGenre } from "../server/scoring/genres.js";
+import { buildAnalysis } from "../server/scoring/analysis.js";
 
 test("classifyGenre puts regional and specific tags before broad ones", () => {
   const cases = {

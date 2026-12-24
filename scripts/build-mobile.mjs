@@ -41,7 +41,7 @@ cpSync(join(web, "shim"), join(engine, "shim"), { recursive: true });
 cpSync(join(web, "engine.js"), join(engine, "engine.js"));
 cpSync(join(web, "store.js"), join(engine, "server/store.js"));
 // The weight learning tool runs only on a server.
-rmSync(join(engine, "server/learning.js"), { force: true });
+rmSync(join(engine, "server/scoring/learning.js"), { force: true });
 
 for (const file of readdirSync(join(engine, "server"), { recursive: true })) {
   if (!file.endsWith(".js")) continue;

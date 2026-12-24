@@ -32,7 +32,6 @@
   --step-0: 1rem;
   --step-1: 1.25rem;
   --step-2: 1.563rem;
-  --step-3: 1.953rem;
   --step-5: clamp(2.2rem, 5.2vw, 3.815rem);
 }
 

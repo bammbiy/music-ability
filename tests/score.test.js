@@ -1,15 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { albumKey } from "../server/acclaim/keys.js";
+import { criticSourceFor, parseReviewScore } from "../server/acclaim/outlets.js";
 import {
-  albumKey,
-  calibrateScore,
-  combineEvidence,
-  criticSourceFor,
-  learnSourceCalibration,
-  parseReviewScore,
-  popularityFromListeners,
-  shrinkRating,
-  summarizeAlbum
+  calibrateScore, combineEvidence, learnSourceCalibration, popularityFromListeners, shrinkRating, summarizeAlbum
 } from "../server/acclaim/score.js";
 
 test("parses the review score formats found on Wikidata", () => {

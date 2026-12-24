@@ -22,7 +22,13 @@ Music Ability: a web app that turns Spotify / Apple Music listening data into an
 
 ## Code map
 
-`server/app.js` HTTP, sessions, OAuth, APIs · `server/analysis.js` pure scoring (`SCORE_WEIGHTS`) · `server/learning.js` weight suggestions · `server/store.js` SQLite · `server/acclaim/` collection (`sources.js`), matching (`match.js`), Wikipedia parser, evidence model (`score.js`), genre/popularity fill (`artists.js`) · `public/` landing + dashboard · `apps/` desktop, android, ios, mobile (server code running in a web view) · `tests/` (flow.test.js runs the real server against fake Spotify/Apple).
+Server (`server/`): `app.js` start and stop · `config.js` all environment settings · `router.js` route table · `routes/` one handler per address · `http/` messages, security headers, rate limits, static files · `sessions.js`, `identity.js` cookies, secrets, user ID hash · `providers/` Spotify, Apple Music · `analysis-service.js` dataset to saved result · `media.js` news · `store.js` SQLite.
+
+Scoring (`server/scoring/`, pure): `analysis.js` (`SCORE_WEIGHTS`), `metrics.js`, `acclaim-metrics.js`, `trend.js`, `genres.js`, `learning.js`.
+
+Album data (`server/acclaim/`): `index.js` cache and queue · `sources.js` collection, one API per file in `sources/` · `match.js` titles · `outlets.js` review outlets · `score.js` evidence model · `artists.js` genre and popularity fill.
+
+Other: `public/js/home.js` landing · `public/js/dashboard.js` with one file per section in `dashboard/`, `html.js` escaping · `apps/` desktop, android, ios, mobile (server code running in a web view) · `tests/` (flow.test.js runs the real server against fake Spotify/Apple).
 
 ## Must always hold (full text in docs/RULES.md)
 
@@ -60,7 +66,7 @@ The main conversation runs on Opus (pinned in `.claude/settings.json`). It talks
 ## Saving usage limits
 
 - Cheapest path first. If a few direct edits do it, no subagent: each one reloads all context. At most 2 at a time.
-- Do not Read large files whole (`server/app.js`, `server/acclaim/sources.js`, `public/js/app.js`, `public/css/styles.css`, `README*.md`): Grep for the spot, then Read with offset/limit.
+- Do not Read large files whole (`public/css/styles.css`, `tests/flow.test.js`, `README*.md`): Grep for the spot, then Read with offset/limit.
 - Show only result lines of checks and logs (`tail`, `grep`, `git diff --stat`); never dump whole logs or diffs.
 - Batch independent commands in one call. Do not reopen files or images already seen. Crop screenshots to the part that matters.
 - Web: WebSearch first; the `web-fetch` agent only when really needed (three pages once cost 130k tokens).

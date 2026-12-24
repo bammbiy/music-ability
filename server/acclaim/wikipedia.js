@@ -4,11 +4,11 @@
 // the widest open summary of critic reviews. Content is CC BY-SA; the UI links
 // back to the article.
 
-import { parseReviewScore, wikipediaOutletFor } from "./score.js";
+import { parseReviewScore, wikipediaOutletFor } from "./outlets.js";
 
 const TEMPLATE_START = /\{\{\s*(music ratings|album ratings|album reviews)\s*\|/i;
 
-export function extractRatingsTemplate(wikitext) {
+function extractRatingsTemplate(wikitext) {
   const text = String(wikitext || "");
   const match = TEMPLATE_START.exec(text);
   if (!match) return null;
@@ -57,7 +57,7 @@ export function splitTemplateParams(body) {
 }
 
 // Wiki markup to plain text: refs and comments removed, links reduced to their label.
-export function plainText(value) {
+function plainText(value) {
   return String(value || "")
     .replace(/<!--[\s\S]*?-->/g, "")
     .replace(/<ref[^>]*\/>/gi, "")

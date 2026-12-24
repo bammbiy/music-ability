@@ -2,17 +2,17 @@
 
 Music Ability가 어떤 순서로 만들어졌고, 각 단계에서 무엇을 왜 했으며 결과가 어땠는지 기록합니다. 새 작업을 마치면 맨 아래 "작업 기록"에 항목을 추가하고, "현재 상태"와 "남은 과제"를 갱신합니다.
 
-## 현재 상태 (2026-12-22)
+## 현재 상태 (2026-12-24)
 
 - Spotify, Apple Music 청취 기록으로 음악력 점수를 계산하는 웹 앱. 의존성 없는 Node 서버, SQLite, 순수 HTML/CSS/JS. 아직 공개 서비스 계획은 없고 배포 준비물만 갖춰 둠.
 - 점수 구성: 장르 다양성, 감상 깊이, 발견 성향, 취향 확장성, 신보 감도, 평단 감각, 숨은 명반 발굴. 근거가 부족한 지표는 자동으로 빠지거나 덜 반영되고, 남은 가중치가 절반보다 작으면 총점을 내지 않음.
 - 음악 서비스가 장르나 인기도를 안 주면 MusicBrainz(장르, 국가)와 ListenBrainz(아티스트 청취자 수)로 채움(`server/acclaim/artists.js`).
-- 장르는 2단계: 큰 채널 17개(K-pop, J-pop, Latin, Hip-hop, Metal, Jazz / Blues, Classical, Other 등)와 그 안의 세부 장르. 분류표는 `server/genres.js`.
+- 장르는 2단계: 큰 채널 17개(K-pop, J-pop, Latin, Hip-hop, Metal, Jazz / Blues, Classical, Other 등)와 그 안의 세부 장르. 분류표는 `server/scoring/genres.js`.
 - 평단·청취자 평가는 공식 API와 공개 데이터만 사용: MusicBrainz, Wikidata, 영어 위키백과 평가표, ListenBrainz(선택으로 Discogs, Last.fm), 그리고 Music Ability 사용자 앨범 평가.
 - 대시보드: 믹싱 콘솔 디자인(VU 미터, 채널 페이더, 노브), 신뢰도 표시, 앨범별 근거, 앨범 평가 UI(공개 평가가 적은 앨범 우선), 점수 체감 피드백.
 - 취향 변화 그래프: Spotify 1년, 6개월, 4주의 장르 채널 비중을 선 그래프와 표로 비교. 점수에는 안 들어감. Apple Music은 기간 자료가 없어 안내 문구만 보임.
 - 네 가지로 쓸 수 있음: 웹, 컴퓨터 프로그램(Electron), Android, iOS. 모두 같은 `server/`와 `public/`을 쓰고, 앱은 서버 없이 기기 안에서 돈다. 구조는 `docs/APPS.md`, 빌드는 `.github/workflows/apps.yml`.
-- 테스트 84개(단위 테스트와 가짜 Spotify·Apple Music을 쓰는 전체 로그인 흐름). Node 22에서 통과(Node 24는 11월 버전까지 확인). `main`에 직접 push하는 방식으로 운영.
+- 테스트 85개(단위 테스트와 가짜 Spotify·Apple Music을 쓰는 전체 로그인 흐름). Node 22에서 통과(Node 24는 11월 버전까지 확인). `main`에 직접 push하는 방식으로 운영.
 - 문서: README 4개 언어(한국어, 영어, 일본어, 중국어), 배포 안내 `docs/DEPLOY.md`, 상세 규칙 `docs/RULES.md`.
 - Claude 작업 환경: `.claude/settings.json`(메인 모델 고정, 자동 압축 50%, 검사 명령 허용), 서브 에이전트 5개 `.claude/agents/`. 분담 기준은 `CLAUDE.md`.
 
@@ -181,3 +181,14 @@ Music Ability가 어떤 순서로 만들어졌고, 각 단계에서 무엇을 �
 - 같이 고친 버그: 요청 처리 함수의 오류를 기다리지 않아서 잘못된 JSON 요청 하나로 서버 전체가 꺼졌다(원래 코드에서 재현함). 이제 400으로 답하고 계속 돈다. 로그인 실패 때 첫 화면에 이유가 안 나오던 것도 고쳤다.
 - 확인: 테스트 84개 통과. 컴퓨터 앱은 Linux에서 Electron으로 설정, 로그인 넘겨받기, 데모, 종료까지 확인. 휴대폰 화면은 390px 크로미움에 가짜 네이티브 연결과 가짜 Spotify를 붙여 로그인부터 참여까지 확인. 실제 Spotify 로그인과 실제 기기에서는 확인하지 못함.
 - 빌드 결과(커밋 `4a07218`, GitHub Actions): Windows, macOS, Linux 앱과 Android 에뮬레이터, iOS 시뮬레이터에서 모두 켜졌고 데모 점수 68이 나왔다. 휴대폰 앱은 외부 요청과 허용하지 않은 주소 차단도 확인.
+
+### 2026-12-24 코드 구조 정리
+- 왜: 실무 코드처럼 파일을 나누고, 안 쓰는 코드를 지우고, 리팩토링해 달라는 요청. `server/app.js` 1,065줄, `public/js/app.js` 611줄, `server/analysis.js` 486줄, `sources.js` 456줄에 여러 일이 섞여 있었다.
+- 무엇을:
+  - 서버를 설정(`config.js`), 주소표(`router.js`), 처리(`routes/`), 세션, Spotify와 Apple(`providers/`), 점수 계산(`scoring/`), 출처별 수집(`acclaim/sources/`)으로 나눔. 가장 긴 파일은 `store.js` 277줄.
+  - 대시보드는 `public/js/dashboard.js`와 구역별 파일(`public/js/dashboard/`)로 나눔.
+  - 지운 것: 부르는 곳이 없는 함수(`mapGenreBucket`, `getCollectionStats`), 화면이 안 쓰는 응답 항목(`demoAvailable`, `dataCollection`, `topArtists` 등), Discogs 소장 수와 위시리스트 수, 항상 있는 요소를 확인하던 코드, 직접 만든 `.env` 읽기.
+  - 여러 번 반복되던 로그 척도 계산, MusicBrainz 검색, 쿠키 서명을 하나씩으로 합침.
+- 바뀐 동작: `npm start`가 Node의 `--env-file-if-exists`로 `.env`를 읽는다. 전에는 `.env`의 `DATABASE_PATH`가 서버에만 안 먹혔다. `node server/app.js`로 직접 켜면 `.env`를 읽지 않는다. 각 주소는 정해진 메서드에만 답한다. 장르를 끝내 못 찾으면 "모으고 있어요"가 남던 문구를 고쳤다. `npm run check`가 모든 JS 파일을 검사한다.
+- 확인: 무작위 분석 2만 건과 수집 상황 680가지에서 이전 코드와 결과가 같음. 데모와 가짜 Spotify 로그인 화면의 HTML, 1280px와 390px 데모 스크린샷도 같음. Wikidata와 ListenBrainz는 실제 API로 확인.
+- 남은 것: MusicBrainz(503)와 위키백과(429)가 막아 앨범 수집 전체는 실제 API로 확인하지 못함(이전 코드도 같은 응답). `styles.css`는 나누지 않음. 빌드가 없어 요청 수만 늘어난다.

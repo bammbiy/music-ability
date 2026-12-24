@@ -1,10 +1,6 @@
 // Files the engine loaded before starting the server, by file name.
 export const files = new Map();
 
-export function existsSync() {
-  return false;
-}
-
 export function readFileSync(path) {
   const name = String(path).split("/").pop();
   if (!files.has(name)) throw new Error(`ENOENT: ${name}`);

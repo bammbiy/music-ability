@@ -1,4 +1,4 @@
-// The few Node globals server/app.js uses.
+// The few Node globals the server code uses.
 
 globalThis.process ||= { env: {}, cwd: () => "/", once() {}, exit() {} };
 

@@ -7,7 +7,7 @@
 // These helpers compare titles on a canonical form and only accept a fuzzy
 // match when it is unambiguous.
 
-import { normalizeKey } from "./score.js";
+import { normalizeKey } from "./keys.js";
 
 const MIN_SIMILARITY = 0.85;
 

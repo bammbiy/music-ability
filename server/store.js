@@ -146,13 +146,6 @@ export function deleteUserData(userId) {
   database.prepare("DELETE FROM users WHERE user_id = ?").run(userId);
 }
 
-export function getCollectionStats() {
-  const users = database.prepare("SELECT COUNT(*) AS count FROM users").get().count;
-  const snapshots = database.prepare("SELECT COUNT(*) AS count FROM analysis_snapshots").get().count;
-  const feedback = database.prepare("SELECT COUNT(*) AS count FROM feedback").get().count;
-  return { users, snapshots, feedback };
-}
-
 export function getAlbumScores(keys) {
   if (keys.length === 0) return new Map();
   const now = new Date().toISOString();

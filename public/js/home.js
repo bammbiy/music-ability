@@ -1,4 +1,4 @@
-import { api } from "./api.js";
+import { api, postJson } from "./api.js";
 
 const params = new URLSearchParams(window.location.search);
 
@@ -20,7 +20,6 @@ function showNotice(text) {
 async function setupProviders() {
   const appleButton = document.querySelector("#apple-login");
   const youtubeButton = document.querySelector("#youtube-login");
-  if (!appleButton || !youtubeButton) return;
 
   youtubeButton.addEventListener("click", () => {
     showNotice("YouTube Music은 청취 기록을 가져오는 공식 API가 없어서 아직 연결할 수 없어요. 플레이리스트와 내보내기 파일로 분석하는 기능을 준비하고 있어요.");
@@ -84,12 +83,8 @@ function setupInstalledApp(status) {
 
   setup.addEventListener("submit", async (event) => {
     event.preventDefault();
-    const response = await api("/api/app/spotify-client", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ clientId: input.value })
-    });
-    configured = configured || response.ok;
+    const response = await postJson("/api/app/spotify-client", { clientId: input.value });
+    configured ||= response.ok;
     message.textContent = response.ok
       ? "저장했어요. 이제 위에서 Spotify로 분석하기를 눌러 주세요."
       : "Client ID는 영문 a~f와 숫자로 된 32자리예요. Spotify 개발자 화면에서 다시 복사해 주세요.";
@@ -98,7 +93,6 @@ function setupInstalledApp(status) {
 
 function powerOnPreview() {
   const mixer = document.querySelector("#preview-mixer");
-  if (!mixer) return;
   mixer.classList.add("is-off");
   requestAnimationFrame(() => requestAnimationFrame(() => mixer.classList.remove("is-off")));
 }

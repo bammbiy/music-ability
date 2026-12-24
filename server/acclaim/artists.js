@@ -1,28 +1,24 @@
 // Fills what the streaming service leaves out (genres, popularity) from open
 // artist profiles. Pure functions; collection lives in sources.js.
 
-import { localizeGenre } from "../genres.js";
-import { albumKey, clamp, normalizeKey } from "./score.js";
+import { logScale } from "../math.js";
+import { localizeGenre } from "../scoring/genres.js";
+import { albumKey, normalizeKey } from "./keys.js";
 
-// ListenBrainz artist listeners onto 0-100 (log scale).
-export const ARTIST_LISTENERS_LOW = 100;
-export const ARTIST_LISTENERS_HIGH = 500_000;
 const MAX_LOOKUP_ARTISTS = 60;
 const MAX_ALBUM_GENRES = 4;
 const COUNTRY_TAG = { KR: "korean", JP: "japanese" };
 
+// ListenBrainz artist listeners, 100 to 500k.
 export function popularityFromArtistListeners(listeners) {
-  const count = Number(listeners);
-  if (!Number.isFinite(count) || count <= 0) return null;
-  const low = Math.log10(ARTIST_LISTENERS_LOW);
-  return clamp(Math.round(((Math.log10(count) - low) / (Math.log10(ARTIST_LISTENERS_HIGH) - low)) * 100));
+  return logScale(listeners, 100, 500_000);
 }
 
 // Returns a copy of the dataset with missing genres and popularity filled in.
 // Values the streaming service did give are never replaced. `summaries` are
 // album records by album key, for artists without genres of their own.
 export function fillFromProfiles(dataset, profiles, summaries = new Map()) {
-  const filled = { genres: new Set(), popularity: new Set() };
+  const genresFilled = new Set();
   const albumGenres = new Map();
   for (const track of dataset.tracks || []) {
     const name = track.artists?.[0]?.name;
@@ -39,14 +35,10 @@ export function fillFromProfiles(dataset, profiles, summaries = new Map()) {
     const genres = own.length ? own : [COUNTRY_TAG[profile.country]].filter(Boolean);
     if (!artist.genres?.length && genres.length) {
       next.genres = [...new Set(genres.map((genre) => localizeGenre(genre, profile.country)))];
-      filled.genres.add(artist.name);
+      genresFilled.add(artist.name);
     }
     if (!Number.isFinite(artist.popularity)) {
-      const popularity = popularityFromArtistListeners(profile.listeners);
-      if (popularity !== null) {
-        next.popularity = popularity;
-        filled.popularity.add(artist.name);
-      }
+      next.popularity = popularityFromArtistListeners(profile.listeners);
     }
     return next;
   };
@@ -56,8 +48,7 @@ export function fillFromProfiles(dataset, profiles, summaries = new Map()) {
       artists: (dataset.artists || []).map(fill),
       tracks: (dataset.tracks || []).map((track) => ({ ...track, artists: (track.artists || []).map(fill) }))
     },
-    genresFilled: filled.genres.size,
-    popularityFilled: filled.popularity.size
+    genresFilled: genresFilled.size
   };
 }
 

@@ -105,7 +105,7 @@ YouTube Data API 不提供 YouTube Music 的个人收听记录。因此目前只
 | Wikidata | 各媒体的乐评分数、获奖和提名、维基百科收录的语言数 | 默认 |
 | 英文维基百科 | 专辑条目中的评分表（Music ratings） | 默认（CC BY-SA） |
 | ListenBrainz | 专辑和艺人的听众数 | 默认 |
-| Discogs | 社区评分、收藏数 | `DISCOGS_TOKEN` |
+| Discogs | 社区评分 | `DISCOGS_TOKEN` |
 | Last.fm | 听众数、播放数 | `LASTFM_API_KEY` |
 
 采集所需的网络域名是 `musicbrainz.org`、`query.wikidata.org`、`en.wikipedia.org`、`api.listenbrainz.org`。如果使用 Discogs 和 Last.fm，还需要 `api.discogs.com`、`ws.audioscrobbler.com`。
@@ -156,7 +156,7 @@ YouTube Data API 不提供 YouTube Music 的个人收听记录。因此目前只
 
 ### 分数权重学习
 
-把“점수는 어떻게 느껴지나요?”（你觉得分数怎么样？）的回答换算成用户想要的分数（每一档 8 分），据此调整各指标的权重。`npm run learn-weights` 只输出推荐值，要体现到实际分数中，需要由人审核后修改 `server/analysis.js` 中的 `SCORE_WEIGHTS`。推荐值只会在默认值的 ±30% 范围内变动。
+把“점수는 어떻게 느껴지나요?”（你觉得分数怎么样？）的回答换算成用户想要的分数（每一档 8 分），据此调整各指标的权重。`npm run learn-weights` 只输出推荐值，要体现到实际分数中，需要由人审核后修改 `server/scoring/analysis.js` 中的 `SCORE_WEIGHTS`。推荐值只会在默认值的 ±30% 范围内变动。
 
 数据库创建在 `data/music-ability.sqlite`（或 `DATABASE_PATH`），不会包含在 Git 中。
 

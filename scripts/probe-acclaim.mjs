@@ -6,8 +6,9 @@
 //
 // Behind an HTTP proxy on Node 22, run with NODE_USE_ENV_PROXY=1.
 
+import { albumKey } from "../server/acclaim/keys.js";
+import { summarizeAlbum } from "../server/acclaim/score.js";
 import { createSources } from "../server/acclaim/sources.js";
-import { albumKey, summarizeAlbum } from "../server/acclaim/score.js";
 
 const [artist, album] = process.argv.slice(2);
 if (!artist || !album) {

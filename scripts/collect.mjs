@@ -9,9 +9,9 @@
 // Behind an HTTP proxy on Node 22, run with NODE_USE_ENV_PROXY=1.
 
 import { readFileSync } from "node:fs";
-import { createAcclaimService } from "../server/acclaim/index.js";
-import { albumKey, normalizeKey } from "../server/acclaim/score.js";
 import { popularityFromArtistListeners } from "../server/acclaim/artists.js";
+import { createAcclaimService } from "../server/acclaim/index.js";
+import { albumKey, normalizeKey } from "../server/acclaim/keys.js";
 
 const file = process.argv[2] || new URL("reference-albums.json", import.meta.url);
 const list = JSON.parse(readFileSync(file, "utf8")).map(([artist, album, region = "-"]) => ({ artist, album, region }));

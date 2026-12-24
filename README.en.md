@@ -105,7 +105,7 @@ Ratings are collected for each album you listen to often and are reflected in th
 | Wikidata | Review scores by outlet, awards and nominations, number of Wikipedia languages | Default |
 | English Wikipedia | Ratings table in the album article (Music ratings) | Default (CC BY-SA) |
 | ListenBrainz | Album and artist listener counts | Default |
-| Discogs | Community rating, number of owners | `DISCOGS_TOKEN` |
+| Discogs | Community rating | `DISCOGS_TOKEN` |
 | Last.fm | Listener count, play count | `LASTFM_API_KEY` |
 
 The network domains needed for collection are `musicbrainz.org`, `query.wikidata.org`, `en.wikipedia.org`, and `api.listenbrainz.org`. If you use Discogs and Last.fm, `api.discogs.com` and `ws.audioscrobbler.com` are also needed.
@@ -156,7 +156,7 @@ Saving analysis results, feedback, and album ratings happens only when the user 
 
 ### Score weight learning
 
-The app converts "점수는 어떻게 느껴지나요?" ("How does the score feel to you?") answers into the score the user would have wanted (8 points per step) and adjusts the weight of each metric. `npm run learn-weights` only prints recommended values. To apply them to the actual score, a person has to review them and edit `SCORE_WEIGHTS` in `server/analysis.js`. Recommended values move only within ±30% of the defaults.
+The app converts "점수는 어떻게 느껴지나요?" ("How does the score feel to you?") answers into the score the user would have wanted (8 points per step) and adjusts the weight of each metric. `npm run learn-weights` only prints recommended values. To apply them to the actual score, a person has to review them and edit `SCORE_WEIGHTS` in `server/scoring/analysis.js`. Recommended values move only within ±30% of the defaults.
 
 The database is created at `data/music-ability.sqlite` (or `DATABASE_PATH`) and is not included in Git.
 

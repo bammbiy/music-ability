@@ -445,3 +445,10 @@ test("a broken request gets an error answer and does not stop the server", async
   assert.deepEqual(await response.json(), { error: "invalid_json" });
   assert.equal((await fetch(`${base}/healthz`)).status, 200);
 });
+
+test("an address answers only the methods it has", async () => {
+  const send = (path, method) => fetch(`${base}${path}`, { method, headers: { Origin: base }, redirect: "manual" });
+  assert.equal((await send("/login", "POST")).status, 404);
+  assert.equal((await send("/api/consent", "GET")).status, 404);
+  assert.equal((await send("/healthz", "HEAD")).status, 200);
+});

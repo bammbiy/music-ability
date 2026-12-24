@@ -7,7 +7,7 @@ import { SCORE_WEIGHTS } from "./analysis.js";
 
 // Feedback scale: 1 = much too low, 2 = a bit low, 3 = right, 4 = a bit high, 5 = much too high.
 const POINTS_PER_STEP = 8;
-export const MIN_FEEDBACK = 50;
+const MIN_FEEDBACK = 50;
 // Learned weights stay within this share of the defaults, so a small or
 // skewed sample cannot reshape the score.
 const MAX_SHIFT = 0.3;

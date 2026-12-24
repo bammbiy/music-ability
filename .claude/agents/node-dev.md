@@ -11,7 +11,7 @@ model: sonnet
 - 공식 API와 공개 데이터만. 스크래핑 금지.
 - SCORE_WEIGHTS 는 지시서가 값까지 정해 준 경우에만 바꾼다.
 - 화면 글자는 한국어 해요체.
-- 큰 파일(server/app.js, server/acclaim/sources.js, public/js/app.js, public/css/styles.css)은 Grep 으로 줄을 찾고 offset/limit 으로만 읽는다.
+- 큰 파일(public/css/styles.css, tests/flow.test.js)은 Grep 으로 줄을 찾고 offset/limit 으로만 읽는다.
 - 끝나기 전: `npm run check` 와 `npm test` (결과 줄만 tail).
 - CLAUDE.md, HISTORY.md, README*.md 는 고치지 않는다. push 하지 않는다.
 

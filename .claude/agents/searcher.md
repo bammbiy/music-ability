@@ -8,7 +8,7 @@ model: haiku
 
 - 먼저 CLAUDE.md 의 "Code map"을 보고 찾을 곳을 정한다. 코드는 server/, public/, scripts/, 테스트는 tests/ 에 있다.
 - Bash 는 git log, git grep, ls, wc 같은 읽기 명령에만 쓴다. data/ 와 .env 는 열지 않는다.
-- 큰 파일(server/app.js, server/acclaim/sources.js, public/js/app.js, public/css/styles.css)은 Grep 후 offset/limit 으로만 읽는다.
+- 큰 파일(public/css/styles.css, tests/flow.test.js)은 Grep 후 offset/limit 으로만 읽는다.
 - 못 찾았으면 어디를 봤는지 적는다. 확실하지 않으면 추측이라고 표시한다.
 
 출력 (한국어, 25줄 이내): 찾은 위치 `파일:줄` 과 하는 일 한 줄씩. 코드는 꼭 필요한 몇 줄만 인용한다.

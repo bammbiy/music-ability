@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { SCORE_WEIGHTS } from "../server/analysis.js";
-import { learnWeights, targetScore } from "../server/learning.js";
+import { SCORE_WEIGHTS } from "../server/scoring/analysis.js";
+import { learnWeights, targetScore } from "../server/scoring/learning.js";
 
 // Simulated users who feel the score is too high when it leans on diversity
 // and too low when it leans on critic taste.

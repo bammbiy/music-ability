@@ -29,15 +29,15 @@ Follow these steps for every task. Small, verified, documented increments beat b
 ## Conventions and principles
 
 Security and privacy
-- Escape every API-derived value before inserting it into HTML (`escapeHtml`, `safeHttpUrl`, `clampPercent` in `public/js/app.js`).
+- Escape every API-derived value before inserting it into HTML (`escapeHtml`, `safeHttpUrl`, `clampPercent` in `public/js/html.js`).
 - Never store OAuth tokens, emails, display names, or raw listening lists. Only save data after the user consents, and key it by the HMAC user ID (`hashProviderAccount`).
 - Server errors return generic codes (`HttpError`). Do not leak upstream error details to the client.
 - New external `fetch` calls need `AbortSignal.timeout(EXTERNAL_FETCH_TIMEOUT_MS)`.
-- POST endpoints rely on the same-origin check and rate limits in `app.js`; keep new endpoints behind them.
+- POST endpoints rely on the same-origin check and rate limits in `server/router.js`; add new endpoints to its `ROUTES` table so they stay behind them.
 
 Data sources
 - Music data comes only from official APIs or open data. Never scrape sites whose terms forbid automated access (RateYourMusic, Metacritic, AOTY, Pitchfork, community sites, webzines). Their scores enter only through what Wikidata / Wikipedia publish.
-- Send a User-Agent with contact info (`ACCLAIM_CONTACT`) and respect per-host request spacing (`HOST_INTERVAL_MS` in `sources.js`).
+- Send a User-Agent with contact info (`ACCLAIM_CONTACT`) and respect per-host request spacing (`HOST_INTERVAL_MS` in `server/acclaim/sources/client.js`).
 
 Scoring fairness
 - Popularity or attention alone must never produce a quality score; it only nudges an estimate backed by critics, awards or ratings (`combineEvidence`).

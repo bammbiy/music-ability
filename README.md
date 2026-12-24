@@ -105,7 +105,7 @@ YouTube Data API는 YouTube Music 개인 청취 기록을 제공하지 않습니
 | Wikidata | 매체별 평론 점수, 수상과 후보, 위키백과 등재 언어 수 | 기본 |
 | 영어 위키백과 | 앨범 문서의 평가표(Music ratings) | 기본 (CC BY-SA) |
 | ListenBrainz | 앨범과 아티스트 청취자 수 | 기본 |
-| Discogs | 커뮤니티 평점, 소장 수 | `DISCOGS_TOKEN` |
+| Discogs | 커뮤니티 평점 | `DISCOGS_TOKEN` |
 | Last.fm | 청취자 수, 재생 수 | `LASTFM_API_KEY` |
 
 수집에 필요한 네트워크 도메인은 `musicbrainz.org`, `query.wikidata.org`, `en.wikipedia.org`, `api.listenbrainz.org`입니다. Discogs와 Last.fm을 쓰면 `api.discogs.com`, `ws.audioscrobbler.com`도 필요합니다.
@@ -156,7 +156,7 @@ YouTube Data API는 YouTube Music 개인 청취 기록을 제공하지 않습니
 
 ### 점수 가중치 학습
 
-"점수는 어떻게 느껴지나요?" 답변을 사용자가 원했을 점수로 바꿔(한 단계에 8점) 지표별 가중치를 맞춥니다. `npm run learn-weights`는 추천값만 출력하고, 실제 점수에는 사람이 검토한 뒤 `server/analysis.js`의 `SCORE_WEIGHTS`를 고쳐야 반영됩니다. 추천값은 기본값의 ±30% 안에서만 움직입니다.
+"점수는 어떻게 느껴지나요?" 답변을 사용자가 원했을 점수로 바꿔(한 단계에 8점) 지표별 가중치를 맞춥니다. `npm run learn-weights`는 추천값만 출력하고, 실제 점수에는 사람이 검토한 뒤 `server/scoring/analysis.js`의 `SCORE_WEIGHTS`를 고쳐야 반영됩니다. 추천값은 기본값의 ±30% 안에서만 움직입니다.
 
 데이터베이스는 `data/music-ability.sqlite`(또는 `DATABASE_PATH`)에 만들어지고 Git에는 포함되지 않습니다.
 

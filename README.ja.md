@@ -105,7 +105,7 @@ YouTube Data APIは、YouTube Musicの個人の再生履歴を提供していま
 | Wikidata | メディア別の批評スコア、受賞とノミネート、Wikipediaに掲載されている言語数 | 標準 |
 | 英語版Wikipedia | アルバム記事の評価表（Music ratings） | 標準（CC BY-SA） |
 | ListenBrainz | アルバムとアーティストのリスナー数 | 標準 |
-| Discogs | コミュニティ評価、所有数 | `DISCOGS_TOKEN` |
+| Discogs | コミュニティ評価 | `DISCOGS_TOKEN` |
 | Last.fm | リスナー数、再生数 | `LASTFM_API_KEY` |
 
 収集に必要なネットワークドメインは `musicbrainz.org`、`query.wikidata.org`、`en.wikipedia.org`、`api.listenbrainz.org` です。DiscogsとLast.fmを使う場合は、`api.discogs.com`、`ws.audioscrobbler.com` も必要です。
@@ -156,7 +156,7 @@ YouTube Data APIは、YouTube Musicの個人の再生履歴を提供していま
 
 ### スコアの重みの学習
 
-「점수는 어떻게 느껴지나요?」（スコアはどう感じますか？）への回答を、ユーザーが望んでいたスコアに換算し（1段階につき8点）、指標ごとの重みを調整します。`npm run learn-weights` は推奨値を出力するだけで、実際のスコアには、人が確認したうえで `server/analysis.js` の `SCORE_WEIGHTS` を修正して初めて反映されます。推奨値は、デフォルト値の±30%の範囲内でのみ動きます。
+「점수는 어떻게 느껴지나요?」（スコアはどう感じますか？）への回答を、ユーザーが望んでいたスコアに換算し（1段階につき8点）、指標ごとの重みを調整します。`npm run learn-weights` は推奨値を出力するだけで、実際のスコアには、人が確認したうえで `server/scoring/analysis.js` の `SCORE_WEIGHTS` を修正して初めて反映されます。推奨値は、デフォルト値の±30%の範囲内でのみ動きます。
 
 データベースは `data/music-ability.sqlite`（または `DATABASE_PATH`）に作られ、Gitには含まれません。
 

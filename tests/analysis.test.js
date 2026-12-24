@@ -1,8 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { artistsForTrend, artistsToFill, fillFromProfiles } from "../server/acclaim/artists.js";
-import { acclaimMetrics, buildAnalysis, buildTrend, newReleaseScore, percentileOf } from "../server/analysis.js";
-import { albumKey, summarizeAlbum } from "../server/acclaim/score.js";
+import { albumKey } from "../server/acclaim/keys.js";
+import { summarizeAlbum } from "../server/acclaim/score.js";
+import { acclaimMetrics } from "../server/scoring/acclaim-metrics.js";
+import { buildAnalysis, percentileOf } from "../server/scoring/analysis.js";
+import { newReleaseScore } from "../server/scoring/metrics.js";
+import { buildTrend } from "../server/scoring/trend.js";
 
 const genres = ["indie rock"];
 const tracks = [
@@ -17,7 +21,7 @@ function acclaimFor(records, extra = {}) {
     const key = albumKey(record.artist, record.album);
     return [key, summarizeAlbum({ ...record, key })];
   }));
-  return { summaries, pending: 0, notFound: 0, total: 4, enabled: true, ...extra };
+  return { summaries, pending: 0, total: 4, enabled: true, ...extra };
 }
 
 const records = [
@@ -69,7 +73,7 @@ test("percentile needs a large enough population", () => {
 });
 
 test("network failures are reported separately from missing data", () => {
-  const result = acclaimMetrics(tracks, { summaries: new Map(), pending: 0, notFound: 0, failed: 4, total: 4, enabled: true });
+  const result = acclaimMetrics(tracks, { summaries: new Map(), pending: 0, failed: 4, total: 4, enabled: true });
   assert.equal(result.report.status, "unreachable");
   assert.equal(result.criticTaste, null);
 });
@@ -148,12 +152,12 @@ test("open profiles fill only what the service left out", () => {
   const dataset = { artists: [], tracks: [{ album: "A", artists: [{ name: "Known", genres: ["jazz"], popularity: 20 }, { name: "Blank", genres: [], popularity: null }] }] };
   assert.deepEqual(artistsToFill(dataset), [{ artist: "Blank", album: "A" }]);
   const profile = { genres: ["indie rock"], country: "KR", listeners: 5000 };
-  const { dataset: filled, genresFilled, popularityFilled } = fillFromProfiles(dataset, new Map([["known", profile], ["blank", profile]]));
+  const { dataset: filled, genresFilled } = fillFromProfiles(dataset, new Map([["known", profile], ["blank", profile]]));
   const [known, blank] = filled.tracks[0].artists;
   assert.deepEqual([known.genres, known.popularity], [["jazz"], 20]);
   assert.deepEqual(blank.genres, ["korean indie rock"]);
   assert.ok(blank.popularity > 0 && blank.popularity < 100);
-  assert.deepEqual([genresFilled, popularityFilled], [1, 1]);
+  assert.equal(genresFilled, 1);
 
   // No artist genres: the album's, then the country.
   const solo = { tracks: [{ album: "A", artists: [{ name: "Blank", genres: [], popularity: null }] }] };

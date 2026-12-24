@@ -1,9 +1,9 @@
 // Suggests SCORE_WEIGHTS from "does the score feel right?" feedback.
 // Usage: npm run learn-weights
-// Prints a suggestion only; copy it into server/analysis.js after review.
+// Prints a suggestion only; copy it into server/scoring/analysis.js after review.
 
-import { SCORE_WEIGHTS } from "../server/analysis.js";
-import { learnWeights } from "../server/learning.js";
+import { SCORE_WEIGHTS } from "../server/scoring/analysis.js";
+import { learnWeights } from "../server/scoring/learning.js";
 import { listScoreFeedback } from "../server/store.js";
 
 const result = learnWeights(listScoreFeedback());
